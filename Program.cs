@@ -111,6 +111,7 @@ static class Tests
             Check(fake.Writes == 3);
             LightingTests.Run(folder, Check);
             Logitech.ProtocolTests.Run(Check);
+            Logitech.FeatureTests.Run(Check);
             foreach (var file in Directory.GetFiles(folder, "*.json")) File.Delete(file);
             Directory.Delete(folder);
             File.WriteAllText("test-result.txt", count + " passed"); return 0;
@@ -143,4 +144,3 @@ sealed class EffectReply(byte led) : IWire
 {
     public byte[] Exchange(byte group, byte cmd, byte len, params byte[] args) => [0, led, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 }
-

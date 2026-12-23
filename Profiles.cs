@@ -30,10 +30,12 @@ class Profile
     public bool GameMode { get; set; }
     [Browsable(false)] public string Bindings { get; set; } = "";
     [Browsable(false)] public string Macro { get; set; } = "";
+    [Browsable(false)] public Dictionary<string,Dictionary<string,int>> DeviceValues {get;set;}=new();
     public int[] Values() => Stages.Length == 0 ? [] : Stages.Split(',').Select(int.Parse).ToArray();
     public string ColorForMouse() => FollowStage ? Colors.Split(',')[ActiveStage - 1] : MouseRgb;
     public void Validate()
     {
+        if(DeviceValues==null||DeviceValues.Values.Any(d=>d==null))throw new InvalidDataException("Invalid device profile");
         var v = Values();
         if (v.Length > 5 || v.Any(x => x < 100 || x > 18000) || ActiveStage < 1 || ActiveStage > Math.Max(1, v.Length)
             || SleepSeconds != 0 && (SleepSeconds < 60 || SleepSeconds > 900)
