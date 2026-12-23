@@ -8,4 +8,5 @@
     <NuGetAudit>false</NuGetAudit>
     <DefaultItemExcludes>$(DefaultItemExcludes);.ref/**;out/**</DefaultItemExcludes>
   </PropertyGroup>
+  <ItemGroup><EmbeddedResource Include="Logitech/catalog.json" LogicalName="Nexus.Catalog" /></ItemGroup>
 </Project>

@@ -2,7 +2,7 @@ using Microsoft.Win32.SafeHandles;
 using System.Runtime.InteropServices;
 using System.ComponentModel;
 
-record Endpoint(string Path, int Feature, int UsagePage)
+record Endpoint(string Path, int Feature, int UsagePage,int Input=0,int Output=0,int Vendor=0,int Product=0,bool Bluetooth=false)
 {
     public static IEnumerable<Endpoint> Scan()
     {
@@ -12,11 +12,14 @@ record Endpoint(string Path, int Feature, int UsagePage)
         if (CM_Get_Device_Interface_ListW(ref guid, 0, list, length, 0) != 0) yield break;
         foreach (var path in new string(list).ToLowerInvariant().Split('\0'))
         {
-            if (!path.Contains("vid_1532") && !path.Contains("vid&00021532") && !path.Contains("vid&00011532")) continue;
+            var match=System.Text.RegularExpressions.Regex.Match(path,@"vid(?:_|&[\da-f]{4})([\da-f]{4})&pid[_&]([\da-f]{4})");
+            if(!match.Success)continue;
+            int vendor=Convert.ToInt32(match.Groups[1].Value,16);
+            if(!Plugins.Vendors.Contains(vendor))continue;
             using var h = CreateFileW(path, 0, 3, 0, 3, 0, 0);
             if (!HidD_GetPreparsedData(h, out var p)) continue;
             var caps = new ushort[32];
-            try { if (HidP_GetCaps(p, caps) >= 0) yield return new(path, caps[4], caps[1]); }
+            try { if (HidP_GetCaps(p, caps) >= 0) yield return new(path,caps[4],caps[1],caps[2],caps[3],vendor,Convert.ToInt32(match.Groups[2].Value,16),path.Contains("vid&")||path.Contains("bth")); }
             finally { HidD_FreePreparsedData(p); }
         }
     }

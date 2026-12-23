@@ -18,5 +18,5 @@ interface IBatteryDevice { int Battery(Endpoint endpoint); }
 static class Plugins
 {
     public static readonly IDevice[] Fixed = [new Basilisk(),new Ornata()];
-    public static readonly HashSet<int> Vendors = [0x1532];
+    public static readonly HashSet<int> Vendors = [0x1532,0x046d,0x17ef];
 }
