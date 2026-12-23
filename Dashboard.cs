@@ -3,7 +3,7 @@ using Microsoft.Win32;
 
 partial class Dashboard : Form
 {
-    readonly Device[] devices = [new Basilisk(), new Ornata()];
+    readonly IDevice[] devices = Plugins.Fixed;
     readonly NotifyIcon tray = new() { Icon = SystemIcons.Application, Text = "Nexus", Visible = true };
     readonly System.Windows.Forms.Timer timer = new() { Interval = 750 }, animate = new() { Interval = 80 };
     readonly Dictionary<string, Profile> profiles = new(StringComparer.OrdinalIgnoreCase);
@@ -16,7 +16,7 @@ partial class Dashboard : Form
     int page, tab, zone = 4, palette = -1, scroll;
     DateTime nextBattery;
     readonly bool[] online = [false, false];
-    readonly Dictionary<string, byte[]>[] actual = [new(), new()];
+    readonly Dictionary<string, Reading>[] actual = [new(), new()];
     readonly List<string> history = [];
     string status = "Looking for devices…";
     bool error;
@@ -109,7 +109,7 @@ partial class Dashboard : Form
     }
     void ApplyProfile()
     {
-        for (int i = 0; i < 2; i++) if (devices[i].Plan(p).Any(s => s.Desired != null)) Queue(i, "Profile", Clone(p));
+        for (int i = 0; i < 2; i++) if (devices[i].HasChanges(p)) Queue(i, "Profile", Clone(p));
         if (pending == 0) Notice("Local profile active • " + name);
     }
     void Import()
@@ -163,18 +163,18 @@ partial class Dashboard : Form
             try
             {
                 debounce.Remove(id);
-                var readings = new Dictionary<string, byte[]>();
+                var readings = new Dictionary<string, Reading>();
                 try
                 {
                     var result = await Task.Run(() =>
                     {
                         var d = devices[index]; var e = d.Find(Endpoint.Scan().ToArray()) ?? throw new IOException("Disconnected • reconnect USB and retry");
-                        return d.Run(e, target, action, (k, v) => readings[k.Name] = v);
+                        return d.Run(e, target, action, (k, v) => readings[k] = v);
                     });
                     if (action == "Read")
                     {
                         foreach (var line in result.Split(Environment.NewLine)) history.Insert(0, devices[index].Name + "   " + line);
-                        var missing = devices[index].Plan(target).Where(k => !readings.ContainsKey(k.Name)).Select(k => k.Name).ToList();
+                        var missing = devices[index].Settings.Where(k => !readings.ContainsKey(k)).ToList();
                         if (missing.Count > 0) throw new IOException("Could not read " + string.Join(", ", missing) + " • see activity");
                         if (index == 0 && asleep) { asleep = false; nextBattery = DateTime.MinValue; }
                         result = "Read " + readings.Count + " settings";
@@ -224,7 +224,7 @@ partial class Dashboard : Form
             var result = await Task.Run(() =>
             {
                 var all = Endpoint.Scan().ToArray();
-                return (all, blocked: Device.Conflict(), links: devices.Select(d => d.Find(all)).ToArray());
+                return (all, blocked: devices[0].Blocked(), links: devices.Select(d => d.Find(all)).ToArray());
             });
             if (IsDisposed) return;
             bool changed = !ready || result.blocked != conflict;
@@ -272,7 +272,7 @@ partial class Dashboard : Form
     {
         try
         {
-            var v = await Task.Run(() => devices[0].Battery(endpoint));
+            var v = await Task.Run(() => ((IBatteryDevice)devices[0]).Battery(endpoint));
             if (IsDisposed || conflict || !online[0]) return;
             if (asleep) { asleep = false; RefreshDevice(0); }
             battery = v + "%";

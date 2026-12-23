@@ -5,7 +5,7 @@ partial class Dashboard
     string Value(int i, string key)
     {
         if (!online[i] || conflict || i == 0 && asleep || !actual[i].TryGetValue(key, out var a)) return "—";
-        return devices[i].Plan(new()).First(s => s.Name == key).Describe(a);
+        return a.Text;
     }
     void Shell()
     {

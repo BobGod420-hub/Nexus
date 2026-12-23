@@ -2,7 +2,7 @@ using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Text.Json;
 
-[Flags] enum Features { Lighting = 1, Battery = 2, Dpi = 4, Polling = 8, Sleep = 16 }
+
 record Setting(string Name, byte Group, byte Id, byte Size, byte[] Prefix, byte[]? Desired)
 {
     public byte[] Read(IWire w)
@@ -39,6 +39,14 @@ record Setting(string Name, byte Group, byte Id, byte Size, byte[] Prefix, byte[
     }
     public static int Number(byte[] a) => BinaryPrimitives.ReadUInt16BigEndian(a);
     static bool ValidPair(byte[] a) => Number(a) is >= 100 and <= 18000 && Number(a[2..]) is >= 100 and <= 18000;
+    public Reading ReadingFor(byte[] a) => Name switch {
+        "Stages" => new(Describe(a),a[1]-a[3]+1,Enumerable.Range(0,a[2]).Select(i=>Number(a[(4+7*i)..])).ToArray()),
+        "Polling" => new(Describe(a),1000/a[0]),
+        "Brightness" => new(Describe(a),(int)Math.Round(a[2]/2.55)),
+        "Sleep" => new(Describe(a),Number(a)),
+        "Effect" => new(Describe(a),a[2],Rgb:a.Length>=9 ? a[6]<<16|a[7]<<8|a[8] : null),
+        _=>new(Describe(a))
+    };
     public string Describe(byte[] a) => Name switch
     {
         "Stages" => string.Join(", ", Enumerable.Range(0, a[2]).Select(i => Number(a[(4 + i * 7)..]))) + " • active " + (a[1] - a[3] + 1),
@@ -49,11 +57,17 @@ record Setting(string Name, byte Group, byte Id, byte Size, byte[] Prefix, byte[
         _ => 1000 / a[0] + " Hz"
     };
 }
-abstract class Device(string name, string match, Features flags, byte led, byte brightness)
+abstract class RazerDevice(string name, string match, Features flags, byte led, byte brightness) : IDevice
 {
     public abstract IReadOnlyList<Effect> Effects { get; }
-    public readonly string Name = name;
-    public readonly Features Capabilities = flags;
+    public string Name => name;
+    public string Vendor => "Razer";
+    public bool Blocked() => Conflict();
+    public IEnumerable<string> Settings => Plan(new()).Select(k=>k.Name);
+    public bool HasChanges(Profile p) => Plan(p).Any(k=>k.Desired!=null);
+    string IDevice.Run(Endpoint e,Profile p,string action,Action<string,Reading>? report) =>
+        Run(e,p,action,(k,v)=>report?.Invoke(k.Name,k.ReadingFor(v)));
+    public Features Capabilities => flags;
     public Endpoint? Find(Endpoint[] all) => all.SingleOrDefault(e => e.Path.Contains(match) && e.Feature == 91 && e.UsagePage == 1);
     public static bool Conflict()
     {
@@ -202,11 +216,11 @@ sealed class ApplyException(List<string> errors, List<string> done)
 {
     public IEnumerable<string> Steps => errors.Concat(done);
 }
-sealed class Ornata() : Device("Ornata V3 X", "vid_1532&pid_02a2&mi_02", Features.Lighting, 5, 5)
+sealed class Ornata() : RazerDevice("Ornata V3 X", "vid_1532&pid_02a2&mi_02", Features.Lighting, 5, 5)
 {
     public override IReadOnlyList<Effect> Effects { get; } = [Effect.Static, Effect.Breathing, Effect.Spectrum, Effect.Off];
 }
-sealed class Basilisk() : Device("Basilisk V3 X", "vid_1532&pid_00b9&mi_00", Features.Lighting | Features.Battery | Features.Sleep | Features.Polling | Features.Dpi, 1, 1)
+sealed class Basilisk() : RazerDevice("Basilisk V3 X", "vid_1532&pid_00b9&mi_00", Features.Lighting | Features.Battery | Features.Sleep | Features.Polling | Features.Dpi, 1, 1), IBatteryDevice
 {
     public override IReadOnlyList<Effect> Effects { get; } = [Effect.Static, Effect.Breathing, Effect.Spectrum, Effect.Wave, Effect.Reactive, Effect.Off];
     public override IEnumerable<Setting> Plan(Profile p)

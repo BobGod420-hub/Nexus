@@ -4,10 +4,10 @@ partial class Dashboard
     int[] Stages()
     {
         if (p.Stages != "") return p.Values();
-        if (actual[0].TryGetValue("Stages", out var a)) return Enumerable.Range(0, a[2]).Select(i => Setting.Number(a[(4 + 7 * i)..])).ToArray();
+        if (actual[0].TryGetValue("Stages", out var a)) return a.Stages!.ToArray();
         throw new IOException("Read the stage table before editing DPI.");
     }
-    int Selected() => p.Stages != "" ? p.ActiveStage : actual[0].TryGetValue("Stages", out var a) ? a[1] - a[3] + 1 : 1;
+    int Selected() => p.Stages != "" ? p.ActiveStage : actual[0].TryGetValue("Stages", out var a) ? a.Value : 1;
     string[] Swatches() => p.Colors.Split(',').Concat(new[] { "36DCC2", "419BFF", "BC74FF", "FFA838", "FF5864" }).Take(5).ToArray();
     void Stage(int index, int value)
     {
@@ -44,7 +44,7 @@ partial class Dashboard
         for (int i = 0; i < stages.Length; i++)
         {
             int n = i, y = 246 + 49 * i; bool chosen = Selected() == n + 1;
-            bool confirmed = !asleep && online[0] && actual[0].TryGetValue("Stages", out var deviceStages) && deviceStages[1] - deviceStages[3] == n && Setting.Number(deviceStages[(4 + n * 7)..]) == stages[n];
+            bool confirmed = !asleep && online[0] && actual[0].TryGetValue("Stages", out var deviceStages) && deviceStages.Value == n+1 && deviceStages.Stages![n] == stages[n];
             if (chosen) Box(616, y - 4, 559, 45, tint, 9);
             T((n + 1).ToString("00"), 628, y + 5, 14, chosen ? mint : muted, true);
             Dot(677, y + 18, 11, Hex(colors[n]));
@@ -62,13 +62,13 @@ partial class Dashboard
         Toggle("Use stage color for lighting", 625, 494, 537, p.FollowStage, v => { p.FollowStage = v; Modified(); if (v) SendEffect(); });
         Line(625, 531, 1163, 531, edge);
         T("Polling rate", 625, 549, 15, ink, true);
-        int selected = p.Polling != 0 ? (int)p.Polling : actual[0].TryGetValue("Polling", out var a) ? 1000 / a[0] : 0;
+        int selected = p.Polling != 0 ? (int)p.Polling : actual[0].TryGetValue("Polling", out var a) ? a.Value : 0;
         int j = 0;
         foreach (int hz in new[] { 125, 500, 1000 })
         {
             Btn(hz + " Hz", 811 + j++ * 119, 544, 113, () => { p.Polling = (Rate)hz; dirty = true; Queue(0, "Polling", new() { Polling = p.Polling }, delay: 180); }, false, hz == selected);
         }
-        int seconds = p.SleepSeconds != 0 ? p.SleepSeconds : actual[0].TryGetValue("Sleep", out var sleep) ? Setting.Number(sleep) : 0;
+        int seconds = p.SleepSeconds != 0 ? p.SleepSeconds : actual[0].TryGetValue("Sleep", out var sleep) ? sleep.Value : 0;
         T("Sleep after", 625, 602, 15, ink, true);
         Slider(816, 616, 240, 1, 15, Math.Max(1, seconds / 60), mint, v => { p.SleepSeconds = v * 60; dirty = true; Queue(0, "Sleep", new() { SleepSeconds = p.SleepSeconds }, delay: 400); });
         T(seconds == 0 ? "—" : (seconds / 60d).ToString("0.#") + " min", 1086, 603, 15, mint, true);
@@ -84,11 +84,11 @@ partial class Dashboard
     Effect Mode(int i)
     {
         var draft = i == 0 ? p.Mouse : p.Keyboard;
-        return draft == Effect.Unchanged && actual[i].TryGetValue("Effect", out var a) ? (Effect)a[2] : draft;
+        return draft == Effect.Unchanged && actual[i].TryGetValue("Effect", out var a) ? (Effect)a.Value : draft;
     }
     Color Light(int i)
     {
-        if ((i == 0 ? p.Mouse : p.Keyboard) == Effect.Unchanged && actual[i].TryGetValue("Effect", out var a) && a.Length >= 9) return C(a[6] << 16 | a[7] << 8 | a[8]);
+        if ((i == 0 ? p.Mouse : p.Keyboard) == Effect.Unchanged && actual[i].TryGetValue("Effect", out var a) && a.Rgb is int rgb) return C(rgb);
         return Hex(Rgb(i));
     }
     IReadOnlyList<Effect> AvailableEffects => p.Sync ? devices[0].Effects.Intersect(devices[1].Effects).ToArray() : devices[LightIndex].Effects;
@@ -172,7 +172,7 @@ partial class Dashboard
         Dot(x + 117, cy + 13, 10, color); T("#" + (color.ToArgb() & 0xffffff).ToString("X6"), x + 136, cy, 15, ink, true);
         Hit(x + 96, cy - 5, 153, 37, () => OpenPicker(5));
         int level = index == 0 ? p.MouseBrightness : p.KeyboardBrightness;
-        if (level < 0 && actual[index].TryGetValue("Brightness", out var a1)) level = (int)Math.Round(a1[2] / 2.55);
+        if (level < 0 && actual[index].TryGetValue("Brightness", out var a1)) level = a1.Value;
         int bx = m ? x + 21 : x + 342, by = m ? cy + 78 : cy;
         T("Brightness", bx, by, 15, ink, true);
         Slider(bx + 118, by + 14, 325, 0, 100, Math.Max(0, level), mint, Brightness);
