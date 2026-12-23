@@ -8,6 +8,8 @@ record Setting(string Name, byte Group, byte Id, byte Size, byte[] Prefix, byte[
     public byte[] Read(IWire w)
     {
         var a = w.Exchange(Group, (byte)(Id | 128), Size, Prefix);
+        // 00B9 reports scroll LED 01 and storage 00 for the shared effect query.
+        if (Name == "Effect" && Prefix[1] == 0 && a[0] == 0 && a[1] == 1) { a[0] = 1; a[1] = 0; }
         if (Name == "Effect") a = a[..(a[2] == 2 && a[5] == 2 ? 12 : a[2] is 1 or 2 or 5 ? 9 : 6)];
         Validate(a);
         return a;
@@ -88,17 +90,17 @@ abstract class Device(string name, string match, Features flags, byte led, byte 
         using var h = e.Open();
         return (int)Math.Round(new Wire(h).Exchange(7, 128, 2)[1] * 100.0 / 255);
     }
-    public string Run(Endpoint e, Profile p, string action)
+    public string Run(Endpoint e, Profile p, string action, Action<Setting, byte[]>? report = null)
     {
-        lock (gate) return ApplyCore(e, p, action);
+        lock (gate) return ApplyCore(e, p, action, report);
     }
-    string ApplyCore(Endpoint e, Profile p, string action)
+    string ApplyCore(Endpoint e, Profile p, string action, Action<Setting, byte[]>? report = null)
     {
         if (Conflict()) throw new IOException("Exit Synapse and Razer App Engine first.");
         using var h = e.Open();
-        return Transfer(new Wire(h), p, action, Path.Combine(Store.Root, "Backups", Name), Conflict);
+        return Transfer(new Wire(h), p, action, Path.Combine(Store.Root, "Backups", Name), Conflict, report);
     }
-    internal string Transfer(IWire w, Profile p, string action, string folder, Func<bool> blocked)
+    internal string Transfer(IWire w, Profile p, string action, string folder, Func<bool> blocked, Action<Setting, byte[]>? report = null)
     {
         p.Validate();
         var log = new List<string>();
@@ -119,6 +121,7 @@ abstract class Device(string name, string match, Features flags, byte led, byte 
             try
             {
                 var old = key.Read(w);
+                report?.Invoke(key, old);
                 log.Add(key.Name + "   " + key.Describe(old));
                 if (action == "Read" || target == null) continue;
                 if (key.Name == "Stages" && action != "Restore" && old[3] == 1)
@@ -134,7 +137,7 @@ abstract class Device(string name, string match, Features flags, byte led, byte 
             catch (Exception ex) when (action == "Read") { log.Add(key.Name + "   " + ex.Message); }
         }
         if (action == "Read") return string.Join(Environment.NewLine, log);
-        if (changes.Count == 0) return "No changes";
+        if (changes.Count == 0) return log.Count == 0 ? "No settings selected" : "Already matches • " + string.Join(" • ", log);
         Directory.CreateDirectory(folder);
         var backup = Path.Combine(folder, DateTime.UtcNow.ToString("yyyyMMddHHmmssfffffff") + ".json");
         Store.Save(backup, Store.Json(before));
@@ -145,10 +148,12 @@ abstract class Device(string name, string match, Features flags, byte led, byte 
             {
                 if (blocked()) throw new IOException("Synapse detected");
                 w.Exchange(key.Group, key.Id, (byte)value.Length, value);
-                if (!key.Read(w).SequenceEqual(value)) throw new IOException("Readback mismatch");
-                applied.Add(key.Name);
+                var actual = key.Read(w);
+                report?.Invoke(key, actual);
+                if (!actual.SequenceEqual(value)) throw new IOException($"Requested {key.Describe(value)} • device reported {key.Describe(actual)} ({Convert.ToHexString(actual)})");
+                applied.Add(key.Name + " " + key.Describe(actual));
             }
-            catch (Exception ex) { throw new IOException($"Stopped at {key.Name}. Check device state. {ex.Message} Backup {backup}"); }
+            catch (Exception ex) { throw new IOException($"Stopped at {key.Name}. {ex.Message} • Check backups"); }
         }
         return "Verified " + string.Join(", ", applied);
     }
@@ -178,5 +183,3 @@ sealed class Basilisk() : Device("Basilisk V3 X", "vid_1532&pid_00b9&mi_00", Fea
         foreach (var s in base.Plan(p)) yield return s;
     }
 }
-
-

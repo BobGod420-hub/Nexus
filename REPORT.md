@@ -10,7 +10,7 @@ This is a source-informed C# port of protocol semantics, not a clean-room implem
 
 ## Feature matrix
 
-Done means implemented in software. Every USB command remains provisional pending acceptance. Partial includes features limited by the host or requiring device confirmation.
+Done means implemented in software. Physical coverage is listed below. Partial includes features limited by the host or requiring device confirmation.
 
 | Feature | Status | Extent |
 |---|---|---|
@@ -26,16 +26,27 @@ Done means implemented in software. Every USB command remains provisional pendin
 | Both lighting engines | Partial | Off, static, single breathing, spectrum, wave and reactive requests, brightness. Firmware may reject effects or the 0F/82 getter. Missing or unfamiliar readback blocks writes |
 | Lighting sync | Partial | Same settings sent sequentially, no frame or phase lock |
 | Keyboard game mode, media and macros | Partial | Host-side Windows-key suppression and key bindings. No firmware Fn interception or onboard macro programming |
-| JSON profiles, manual and app switching | Done | Local import/export, foreground process every ~1.5 s, fallback profile. Hooks and watcher are session-only. Reapply after reconnect |
+| JSON profiles, manual and app switching | Done | Local import/export, foreground process every ~750 ms, fallback profile. Hooks and watcher are session-only. Reapply after reconnect |
 | Macro recorder/editor | Partial | Focused recording, delays, clicks, text editing, one macro per profile. No movement or hardware storage. Elevated targets may reject input |
 | Tray and startup | Done | Battery in tooltip. Per-user startup, manual uninstall |
 | Synapse migration | Partial | Experimental archive subset only |
 | Update check | Missing | No network requests |
 
-## Evidence
+## Redesign and evidence
 
-Windows PnP returned Ornata V3 X on 1532:02A2 and Basilisk V3 X HyperSpeed on 1532:00B9. A separate read-only descriptor probe found 91-byte feature buffers on MI_02 and MI_00 respectively, usage page 1. RazerAppEngine was running. No device configuration was changed, no Synapse process stopped and no live command round trip established. Windows access restrictions, report ID, response sizes, timing or rejected getters could prevent configuration. Partial writes require checking Read and Restore. Backups accumulate with changes. Existing HID calls can block a worker until Windows returns.
+[Before and after](screenshots/README.md) includes five page pairs and [live hardware evidence](screenshots/hardware.txt). The redesigned UI keeps the .NET 8 WinForms host and uses double-buffered drawing for the scaled device maps, controls and preview swatches. This keeps the existing Windows input, tray lifecycle and profile schema and avoids another UI runtime. Previews only animate on visible lighting pages. The canvas is pointer-oriented and lacks full keyboard navigation and screen reader support. Bindings and detailed macro scripts still use text editing.
 
-Release publish and 22 automated assertions passed. Coverage includes CRC and corrupt replies, stage encoding, lighting and polling bytes, JSON round trip, bounds, macro parsing and balanced input, synthetic ZIP import, mock conflict, backup-before-write, restore and invalid current state. Both executable names ran --test. The installer copy and shortcut were not exercised. Tests do not simulate actual keystrokes or certify firmware.
+The profile engine and command plans remain in place. The transport now accepts the observed short Ornata spectrum/off header with validated checksum and zero padding. The mouse converts the observed 00/01 shared LED reply into the 01/00 write target. Readbacks pass through to the UI. Changes are serialized and sliders settle before sending. Backups and verification remain mandatory. A mismatch reports requested and returned values, with retry. Applying a multi-setting profile can partially succeed. Reconnect refreshes reported values without replaying unsaved writes.
 
-A pre-final Release tray build ran with both USB devices visible and Synapse conflict active. After 5 seconds warmup, a 30-second sample measured 0.521% of one logical CPU or 0.043% of total CPU, ending at 64.1 MiB working set and 18.0 MiB private bytes. This meets the requested idle targets only for that sample. No matched Synapse benchmark or active-device measurement was made. No comparative performance claim. Run `Nexus.exe --tray --benchmark` from a writable folder with Nexus closed to repeat. It exits after writing idle.txt.
+The connected mouse reported 80% battery and five stages, the keyboard reported spectrum at 40%. A capture build dispatched clicks to the UI handlers against the actual 00B9 receiver. The mouse confirmed stage 2 at 800 × 800, polling at 500 Hz and static #3EBCFF. After each test, the original was restored through the same controls. Final normalized bytes for the stage list, current DPI, polling, timeout, brightness and effect matched their initial values. Brightness stayed at 0% so visible color was not assessed. Keyboard writes and a physical receiver unplug are outstanding.
+
+In a test build, filtering out the dongle from HID enumeration caused a disconnected display after 136 ms. Reinsertion preserved a modified draft and read 1600 × 1600 from the actual mouse. This is a sample, not a latency guarantee. A sleeping mouse also stopped responding with the dongle still visible and resumed after movement. The release distinguishes this condition from a disconnected receiver and retries the battery read after five seconds. The conflict banner, physical hotplug and extended wake cycles still need manual QA.
+
+Release publish passed 28 assertions including encoding, CRC, profile and macro parsing, backup, restore, rejected writes, mismatched polling readback and lighting reply validation. Both devices were present with conflict detection clear for the benchmarks. Idle timing uses 5 seconds warmup then 30 seconds of process CPU divided by elapsed time and logical processor count. Memory is the ending working set.
+
+| Window | Total CPU | One logical CPU | Working set | Private bytes |
+|---|---:|---:|---:|---:|
+| Final overview | 0.321% | 3.853% | 63.4 MiB | 19.4 MiB |
+| Tray before wake refinement | 0.273% | 3.281% | 59.6 MiB | 17.4 MiB |
+
+The tray sample ended with battery unavailable. The final overview reported 80%. These samples satisfy the total-CPU and working-set budgets. Animated pages and active operations were not benchmarked. No matched Synapse benchmark was run. To repeat, close Nexus and run `Nexus.exe --benchmark` or `Nexus.exe --tray --benchmark` in a writable directory. The process exits after writing idle.txt.

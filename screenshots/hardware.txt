@@ -1,0 +1,50 @@
+Basilisk V3 X   Sleep   60 s
+Basilisk V3 X   Polling   125 Hz
+Basilisk V3 X   DPI   1600 × 1600
+Basilisk V3 X   Stages   400, 800, 1600, 3200, 6400 • active 3
+10:15:15    Ornata V3 X  /  Refresh pending…
+10:15:15    Basilisk V3 X  /  Refresh pending…
+Stages 010305010190019000000203200320000003064006400000040C800C80000005190019000000
+DPI 01064006400000
+Polling 08
+Sleep 003C
+Brightness 010100
+Effect 010003000000
+10:15:17    Basilisk V3 X  /  DPI pending…
+10:15:18    Basilisk V3 X   /   Verified Stages 400, 800, 1600, 3200, 6400 • active 2, DPI 800 × 800
+10:15:18    Basilisk V3 X  /  DPI pending…
+10:15:19    Basilisk V3 X   /   Verified Stages 400, 800, 1600, 3200, 6400 • active 3, DPI 1600 × 1600
+10:15:19    Basilisk V3 X  /  Polling pending…
+10:15:19    Basilisk V3 X   /   Verified Polling 500 Hz
+10:15:19    Basilisk V3 X  /  Polling pending…
+10:15:20    Basilisk V3 X   /   Verified Polling 125 Hz
+10:15:20    Basilisk V3 X  /  Lighting pending…
+10:15:20    Basilisk V3 X   /   Verified Effect Static #3EBCFF
+10:15:21    Basilisk V3 X  /  Lighting pending…
+10:15:21    Basilisk V3 X   /   Verified Effect Spectrum
+Final Stages 010305010190019000000203200320000003064006400000040C800C80000005190019000000
+Final DPI 01064006400000
+Final Polling 08
+Final Sleep 003C
+Final Brightness 010100
+Final Effect 010003000000
+10:18:17    Ornata V3 X   /   Read 2 settings
+Ornata V3 X   Effect   Spectrum
+Ornata V3 X   Brightness   40%
+10:18:17    Basilisk V3 X   /   Read 6 settings
+Basilisk V3 X   Effect   Spectrum
+Basilisk V3 X   Brightness   0%
+Basilisk V3 X   Sleep   60 s
+Basilisk V3 X   Polling   125 Hz
+Basilisk V3 X   DPI   1600 × 1600
+Basilisk V3 X   Stages   400, 800, 1600, 3200, 6400 • active 3
+10:18:16    Ornata V3 X  /  Refresh pending…
+10:18:16    Basilisk V3 X  /  Refresh pending…
+Stages 010305010190019000000203200320000003064006400000040C800C80000005190019000000
+DPI 01064006400000
+Polling 08
+Sleep 003C
+Brightness 010100
+Effect 010003000000
+Simulated removal detected True after 136 ms
+Replug True draft preserved True hardware 1600 × 1600

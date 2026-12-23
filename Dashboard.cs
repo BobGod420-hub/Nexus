@@ -1,112 +1,66 @@
 using System.Diagnostics;
 using Microsoft.Win32;
 
-class Dashboard : Form
+partial class Dashboard : Form
 {
     readonly Device[] devices = [new Basilisk(), new Ornata()];
-    readonly ComboBox names = new() { Width = 160 };
-    readonly PropertyGrid grid = new() { Dock = DockStyle.Fill, ToolbarVisible = false };
-    readonly TextBox macro = Editor(), bindings = Editor(), info = Editor();
-    readonly Label state = new() { AutoSize = true, Padding = new(4, 8, 0, 4) };
-    readonly CheckBox automatic = new() { Text = "Follow apps", AutoSize = true }, enabled = new() { Text = "Global mappings (F12 stops)", AutoSize = true };
     readonly NotifyIcon tray = new() { Icon = SystemIcons.Application, Text = "Nexus", Visible = true };
-    readonly System.Windows.Forms.Timer timer = new() { Interval = 1500 };
+    readonly System.Windows.Forms.Timer timer = new() { Interval = 750 }, animate = new() { Interval = 80 };
     readonly Dictionary<string, Profile> profiles = new(StringComparer.OrdinalIgnoreCase);
     readonly string last = Path.Combine(Store.Root, "active.txt");
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     Hooks? hooks;
-    Profile active = new();
-    string activeName = "Default", baseline = "Default", foreground = "";
-    bool busy, exit, conflict = true, low;
-    int tick;
-    string battery = "—";
-    static TextBox Editor() => new() { Multiline = true, ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Fill, Font = new("Consolas", 10) };
-    static Button Btn(string label, Action click)
-    {
-        var b = new Button { Text = label, AutoSize = true, Height = 33, FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(39, 60, 78), ForeColor = Color.White };
-        b.Click += (_, _) => { try { click(); } catch (Exception e) { MessageBox.Show(e.Message, "Nexus"); } };
-        return b;
-    }
-    static FlowLayoutPanel Row(params Control[] controls)
-    {
-        var r = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top, Padding = new(4) };
-        r.Controls.AddRange(controls); return r;
-    }
+    Profile p = new();
+    string name = "Default", baseline = "Default", foreground = "", battery = "—";
+    bool asleep, exit, conflict = true, low, automatic, startup, recording, dirty, drawer, bt, ready, polling;
+    int page, tab, zone = 4, palette = -1, scroll;
+    DateTime nextBattery;
+    readonly bool[] online = [false, false];
+    readonly Dictionary<string, byte[]>[] actual = [new(), new()];
+    readonly List<string> history = [];
+    string status = "Looking for devices…";
+    bool error;
+    Action? retry;
+    int pending;
+    readonly Dictionary<string, (string message, Action retry)> failures = [];
+    readonly Dictionary<string, string> running = [];
+    readonly SemaphoreSlim io = new(1);
+    readonly Dictionary<string, CancellationTokenSource> debounce = [];
     public Dashboard()
     {
-        Text = "Nexus   /   Device studio";
-        Font = new("Segoe UI", 10);
-        Size = new(1050, 760); MinimumSize = new(920, 680);
-        BackColor = Color.FromArgb(18, 30, 43); ForeColor = Color.White;
-        Padding = new(16);
-        var tabs = new TabControl { Dock = DockStyle.Fill };
-        var overview = new TabPage("Devices") { BackColor = BackColor };
-        var inputs = new TabPage("Mappings & macro") { BackColor = BackColor };
-        tabs.TabPages.AddRange([overview, inputs]);
-        info.ReadOnly = true; info.BackColor = BackColor; info.ForeColor = Color.White; info.BorderStyle = BorderStyle.None;
-        info.Text = "Read to inspect connected devices. Blank DPI and Unchanged skip writes.\r\nApply uses saved settings. Restore uses earliest backed-up values per setting.";
-        overview.Controls.Add(info);
-        overview.Controls.Add(Row(Btn("Read", () => Run("Read")), Btn("Apply saved", () => Activate(names.Text, true)),
-            Btn("Restore originals", () => { if (MessageBox.Show("Restore earliest saved settings for both models?", "Nexus", MessageBoxButtons.YesNo) == DialogResult.Yes) Run("Restore"); })));
-        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4 };
-        layout.RowStyles.Add(new(SizeType.AutoSize)); layout.RowStyles.Add(new(SizeType.Percent, 40));
-        layout.RowStyles.Add(new(SizeType.AutoSize)); layout.RowStyles.Add(new(SizeType.Percent, 60));
-        layout.Controls.Add(new Label { AutoSize = true, Text = "One per line • XButton1=macro   XButton2=dpi   F8=next\r\nF9=MediaPlayPause   MButton=A   F10=block" });
-        layout.Controls.Add(bindings);
-        layout.Controls.Add(Row(Btn("Record…", Record), new Label { AutoSize = true, Text = "down A ; wait 80 ; up A" }));
-        layout.Controls.Add(macro); inputs.Controls.Add(layout);
-        var split = new SplitContainer { Dock = DockStyle.Fill, Width = 980, SplitterDistance = 430, SplitterWidth = 12 };
-        split.Panel1.Controls.Add(grid); split.Panel2.Controls.Add(tabs);
-        var startup = new CheckBox { Text = "Start with Windows", AutoSize = true, Checked = Registry.CurrentUser.OpenSubKey(RunKey)?.GetValue("Nexus") != null };
-        startup.CheckedChanged += (_, _) =>
-        {
-            try
-            {
-                using var k = Registry.CurrentUser.CreateSubKey(RunKey);
-                if (startup.Checked) k.SetValue("Nexus", "\"" + Environment.ProcessPath + "\" --tray");
-                else k.DeleteValue("Nexus", false);
-            }
-            catch (Exception e) { info.Text = e.Message; }
-        };
-        Controls.Add(split);
-        Controls.Add(Row(names, Btn("Save as typed", Save), Btn("Import", Import), Btn("Export", Export), automatic, enabled, startup));
-        Controls.Add(Row(new Label { Text = "NEXUS", AutoSize = true, Font = new("Segoe UI", 17, FontStyle.Bold), ForeColor = Color.Turquoise }, state));
+        Text = "Nexus"; DoubleBuffered = true; ResizeRedraw = true; BackColor = bg;
+        AutoScaleMode = AutoScaleMode.None; StartPosition = FormStartPosition.CenterScreen;
+        MinimumSize = new(920, 625); ClientSize = new(W, H);
+        if (Screen.PrimaryScreen?.WorkingArea is Rectangle bounds && Height > bounds.Height)
+            ClientSize = new((bounds.Height - 46) * W / H, bounds.Height - 46);
+        using var key = Registry.CurrentUser.OpenSubKey(RunKey);
+        startup = key?.GetValue("Nexus") != null;
         profiles["Default"] = new();
         var dir = Path.GetDirectoryName(Store.FileFor("Default"))!;
-        if (Directory.Exists(dir)) foreach (var file in Directory.GetFiles(dir, "*.json"))
-            try { profiles[Path.GetFileNameWithoutExtension(file)] = Store.Read(File.ReadAllText(file)); }
-            catch (Exception e) { info.Text = "Skipped " + Path.GetFileName(file) + " • " + e.Message; }
+        if (Directory.Exists(dir)) foreach (var f in Directory.GetFiles(dir, "*.json"))
+            try { profiles[Path.GetFileNameWithoutExtension(f)] = Store.Read(File.ReadAllText(f)); }
+            catch (Exception e) { Notice("Skipped " + Path.GetFileName(f) + " • " + e.Message, true); }
         if (File.Exists(last) && profiles.ContainsKey(File.ReadAllText(last))) baseline = File.ReadAllText(last);
-        activeName = baseline; active = Store.Read(Store.Json(profiles[baseline]));
-        names.Items.AddRange(profiles.Keys.ToArray());
-        names.SelectionChangeCommitted += (_, _) => Edit((string)names.SelectedItem!);
-        Edit(baseline);
-        enabled.CheckedChanged += (_, _) =>
-        {
-            hooks?.Dispose(); hooks = null;
-            if (enabled.Checked) try
-                {
-                    if (conflict) throw new IOException("Resolve Synapse conflict first.");
-                    hooks = new Hooks(this, Execute); Configure();
-                }
-                catch (Exception e) { enabled.Checked = false; MessageBox.Show(e.Message); }
-        };
-        automatic.CheckedChanged += (_, _) => foreground = "";
+        name = baseline; p = Clone(profiles[name]);
         tray.ContextMenuStrip = new();
         tray.ContextMenuStrip.Items.Add("Open Nexus", null, (_, _) => Reveal());
-        tray.ContextMenuStrip.Items.Add("Disable mappings", null, (_, _) => enabled.Checked = false);
+        tray.ContextMenuStrip.Items.Add("Disable mappings", null, (_, _) => Mappings(false));
         tray.ContextMenuStrip.Items.Add("Exit", null, (_, _) => { exit = true; Close(); });
         tray.DoubleClick += (_, _) => Reveal();
         FormClosing += (_, e) =>
         {
-            if (e.CloseReason == CloseReason.UserClosing && (!exit || busy || Actions.Playing))
-            { e.Cancel = true; Hide(); exit = false; }
+            if (e.CloseReason != CloseReason.UserClosing) return;
+            if (!exit) { e.Cancel = true; Hide(); return; }
+            if (pending > 0 || Actions.Playing) { e.Cancel = true; exit = false; Reveal(); Notice("Wait for pending actions to finish before exiting.", true); return; }
+            if (!Discard()) { e.Cancel = true; exit = false; }
         };
-        FormClosed += (_, _) => { timer.Stop(); hooks?.Dispose(); tray.Dispose(); };
+        FormClosed += (_, _) => { timer.Stop(); animate.Stop(); hooks?.Dispose(); tray.Dispose(); foreach (var f in fonts.Values) f.Dispose(); };
         timer.Tick += (_, _) => Poll();
+        animate.Tick += (_, _) => { if (Visible && WindowState != FormWindowState.Minimized && (pending > 0 || tab == 1 && page is 1 or 2 && palette < 0)) Invalidate(); };
         Shown += async (_, _) =>
         {
-            if (Environment.GetCommandLineArgs().Contains("--tray")) Hide(); Poll(); timer.Start();
+            if (Environment.GetCommandLineArgs().Contains("--tray")) Hide();
+            Poll(); timer.Start(); animate.Start();
             if (Environment.GetCommandLineArgs().Contains("--benchmark"))
             {
                 await Task.Delay(5000);
@@ -116,127 +70,183 @@ class Dashboard : Form
                 await Task.Delay(30000);
                 process.Refresh();
                 var cpu = (process.TotalProcessorTime - start).TotalSeconds * 100 / clock.Elapsed.TotalSeconds;
-                File.WriteAllText("idle.txt", $"{state.Text} | {cpu:F3}% one core | {cpu / Environment.ProcessorCount:F3}% system | {process.WorkingSet64 / 1048576d:F1} MiB WS | {process.PrivateMemorySize64 / 1048576d:F1} MiB private");
+                File.WriteAllText("idle.txt", $"USB {online[0]}/{online[1]} conflict {conflict} battery {battery} | {cpu:F3}% one core | {cpu / Environment.ProcessorCount:F3}% system | {process.WorkingSet64 / 1048576d:F1} MiB WS | {process.PrivateMemorySize64 / 1048576d:F1} MiB private");
                 exit = true; Close();
             }
         };
     }
     void Reveal() { Show(); WindowState = FormWindowState.Normal; Activate(); }
-    void Edit(string n)
+    static Profile Clone(Profile profile) => Store.Read(Store.Json(profile));
+    void Notice(string msg, bool failed = false, Action? again = null)
     {
-        names.Text = n;
-        var copy = Store.Read(Store.Json(profiles[n]));
-        grid.SelectedObject = copy; bindings.Text = copy.Bindings; macro.Text = copy.Macro;
+        status = DateTime.Now.ToString("HH:mm:ss") + "    " + msg; error = failed; retry = again;
+        history.Insert(0, status); if (history.Count > 250) history.RemoveRange(250, history.Count - 250);
+        Invalidate();
     }
-    Profile Draft()
+    void Modified(string message = "Profile modified") { dirty = true; Notice(message); }
+    bool Discard() => !dirty || MessageBox.Show(this, "Discard unsaved changes to " + name + "?", "Nexus", MessageBoxButtons.YesNo) == DialogResult.Yes;
+    void Save(bool rename = false)
     {
-        var p = (Profile)grid.SelectedObject!;
-        p.Bindings = bindings.Text; p.Macro = macro.Text; p.Validate(); return Store.Read(Store.Json(p));
+        var n = rename ? Ask("Save profile as", name) : name;
+        if (n == null) return;
+        var copy = Clone(p);
+        Store.Save(Store.FileFor(n), Store.Json(copy)); profiles[n] = copy;
+        name = baseline = n; Store.Save(last, n); dirty = false; Notice("Saved " + n);
     }
-    void Save()
+    void Profiles()
     {
-        var n = names.Text; var p = Draft();
-        Store.Save(Store.FileFor(n), Store.Json(p));
-        if (!profiles.ContainsKey(n)) names.Items.Add(n);
-        profiles[n] = p; info.Text = "Saved " + n + ". Apply saved to activate.";
+        var menu = new ContextMenuStrip { BackColor = card, ForeColor = ink, ShowImageMargin = false };
+        foreach (var n in profiles.Keys) menu.Items.Add(n, null, (_, _) => Safe(() => Switch(n, true)));
+        menu.Items.Add("Save as…", null, (_, _) => Safe(() => Save(true)));
+        menu.Closed += (_, _) => menu.Dispose(); menu.Show(Cursor.Position);
+    }
+    void Switch(string n, bool manual)
+    {
+        if (pending != 0) throw new IOException("Wait for the current write to finish.");
+        if (!Discard()) return;
+        if (manual) { Store.Save(last, n); baseline = n; }
+        failures.Clear(); name = n; p = Clone(profiles[n]); dirty = false; Configure(); ApplyProfile();
+    }
+    void ApplyProfile()
+    {
+        for (int i = 0; i < 2; i++) if (devices[i].Plan(p).Any(s => s.Desired != null)) Queue(i, "Profile", Clone(p));
+        if (pending == 0) Notice("Local profile active • " + name);
     }
     void Import()
     {
-        using var dialog = new OpenFileDialog { Filter = "Nexus JSON|*.json|Synapse 3 archive (experimental)|*.synapse3" };
-        if (dialog.ShowDialog() != DialogResult.OK) return;
-        bool legacy = dialog.FilterIndex == 2;
+        using var dialog = new OpenFileDialog { Filter = "Nexus JSON|*.json|Synapse 3 archive|*.synapse3" };
+        if (pending > 0) throw new IOException("Wait for pending writes before importing.");
+        if (!Discard() || dialog.ShowDialog() != DialogResult.OK) return;
         using var stream = File.OpenRead(dialog.FileName);
-        var p = legacy ? Legacy.Read(stream) : Store.Read(File.ReadAllText(dialog.FileName));
-        names.Text = Path.GetFileNameWithoutExtension(dialog.FileName);
-        grid.SelectedObject = p; bindings.Text = p.Bindings; macro.Text = p.Macro;
-        info.Text = legacy ? "Experimental import • check DPI and polling. A single DPI replaces the stage list." : "Review imported mappings and macro before saving.";
+        var draft = dialog.FilterIndex == 2 ? Legacy.Read(stream) : Store.Read(File.ReadAllText(dialog.FileName));
+        failures.Clear(); Mappings(false); p = draft; name = Path.GetFileNameWithoutExtension(dialog.FileName);
+        Modified("Imported draft • review actions before enabling mappings");
     }
     void Export()
     {
-        using var dialog = new SaveFileDialog { Filter = "Nexus JSON|*.json", FileName = names.Text };
-        if (dialog.ShowDialog() == DialogResult.OK) File.WriteAllText(dialog.FileName, Store.Json(Draft()));
+        using var dialog = new SaveFileDialog { Filter = "Nexus JSON|*.json", FileName = name };
+        if (dialog.ShowDialog() == DialogResult.OK) { File.WriteAllText(dialog.FileName, Store.Json(Clone(p))); Notice("Profile exported"); }
     }
-    void Configure()
+    void Mappings(bool on)
     {
-        if (hooks != null) { hooks.Map = Actions.Map(active.Bindings); hooks.Game = active.GameMode; hooks.Suspended = conflict; }
+        hooks?.Dispose(); hooks = null;
+        if (on) { if (conflict) throw new IOException("Close Synapse first."); hooks = new Hooks(this, Execute); Configure(); }
+        Notice(on ? "Global mappings enabled • F12 to stop" : "Mappings disabled");
     }
-    void Activate(string n, bool manual)
-    {
-        if (busy) { info.Text = "Device operation in progress. Try again."; return; }
-        if (!profiles.TryGetValue(n, out var p)) throw new InvalidOperationException("Save profile first.");
-        if (manual) { Store.Save(last, n); baseline = n; }
-        activeName = n; active = Store.Read(Store.Json(p)); Configure(); Run("Apply");
-    }
+    void Configure() { if (hooks != null) { hooks.Map = Actions.Map(p.Bindings); hooks.Game = p.GameMode; hooks.Suspended = conflict || recording; } }
     async void Execute(string action)
     {
         try
         {
-            if (action == "disable") { enabled.Checked = false; Reveal(); return; }
+            if (action == "disable") { Mappings(false); Reveal(); return; }
             if (conflict || hooks == null) return;
-            if (action == "next") Activate(profiles.Keys.ElementAt((profiles.Keys.ToList().IndexOf(activeName) + 1) % profiles.Count), true);
-            else if (action == "dpi")
-            {
-                if (busy || active.Values().Length == 0) return;
-                active.ActiveStage = active.ActiveStage % active.Values().Length + 1;
-                var p = Store.Read(Store.Json(active));
-                p.Polling = 0; p.SleepSeconds = 0; p.Keyboard = Effect.Unchanged; p.Sync = false;
-                p.MouseBrightness = p.KeyboardBrightness = -1;
-                if (!p.FollowStage) p.Mouse = Effect.Unchanged;
-                Run("Apply", p);
-            }
-            else await (action == "macro" ? Actions.Play(Actions.Parse(active.Macro)) : Actions.Tap(action));
+            if (action == "next") Switch(profiles.Keys.ElementAt((profiles.Keys.ToList().IndexOf(name) + 1) % profiles.Count), true);
+            else if (action == "dpi") TestStage(Selected() % Stages().Length);
+            else await (action == "macro" ? Actions.Play(Actions.Parse(p.Macro)) : Actions.Tap(action));
         }
-        catch (Exception e) { info.Text = e.Message; }
+        catch (Exception e) { Notice(e.Message, true); }
     }
-    async void Run(string action, Profile? custom = null)
+    async void Queue(int index, string label, Profile target, string action = "Apply", int delay = 0)
     {
-        if (busy) return;
-        busy = true; info.Text = action + "…";
+        string id = index + label;
+        if (debounce.Remove(id, out var prior)) prior.Cancel();
+        using var token = new CancellationTokenSource();
+        debounce[id] = token; pending++; failures.Remove(id);
+        running[id] = devices[index].Name + "  /  " + label + " pending…";
+        Notice(devices[index].Name + "  /  " + label + " pending…");
         try
         {
-            var p = custom ?? active;
-            info.Text = await Task.Run(() =>
+            if (delay > 0) await Task.Delay(delay, token.Token);
+            while (drag != null) await Task.Delay(50, token.Token);
+            await io.WaitAsync(token.Token);
+            try
             {
-                var all = Endpoint.Scan().ToArray();
-                return string.Join("\r\n\r\n", devices.Select(d =>
+                debounce.Remove(id);
+                var readings = new Dictionary<string, byte[]>();
+                try
                 {
-                    try { var e = d.Find(all); return d.Name + "\r\n" + (e == null ? "Disconnected" : d.Run(e, p, action)); }
-                    catch (Exception ex) { return d.Name + " • " + ex.Message; }
-                }));
-            });
+                    var result = await Task.Run(() =>
+                    {
+                        var d = devices[index]; var e = d.Find(Endpoint.Scan().ToArray()) ?? throw new IOException("Disconnected • reconnect USB and retry");
+                        return d.Run(e, target, action, (k, v) => readings[k.Name] = v);
+                    });
+                    if (action == "Read")
+                    {
+                        foreach (var line in result.Split(Environment.NewLine)) history.Insert(0, devices[index].Name + "   " + line);
+                        var missing = devices[index].Plan(target).Where(k => !readings.ContainsKey(k.Name)).Select(k => k.Name).ToList();
+                        if (missing.Count > 0) throw new IOException("Could not read " + string.Join(", ", missing) + " • see activity");
+                        if (index == 0 && asleep) { asleep = false; nextBattery = DateTime.MinValue; }
+                        result = "Read " + readings.Count + " settings";
+                    }
+                    Notice(devices[index].Name + "   /   " + result);
+                }
+                finally
+                {
+                    if (action == "Read") actual[index].Clear();
+                    if (online[index]) foreach (var item in readings) actual[index][item.Key] = item.Value;
+                }
+            }
+            finally { io.Release(); }
         }
-        catch (Exception e) { info.Text = e.Message; }
-        finally { busy = false; }
+        catch (OperationCanceledException) { }
+        catch (Exception e)
+        {
+            var reason = devices[index].Name + "   /   " + label + " • " + e.Message;
+            Action again = () => Queue(index, label, target, action);
+            failures[id] = (reason, again);
+            Notice(reason, true, again);
+        }
+        finally
+        {
+            if (debounce.GetValueOrDefault(id) == token) debounce.Remove(id);
+            if (!debounce.ContainsKey(id)) running.Remove(id);
+            pending--;
+            if (pending == 0 && failures.Count > 0)
+            {
+                var lastError = failures.Last().Value;
+                if (!error) Notice(lastError.message, true, lastError.retry);
+            }
+            Invalidate();
+        }
     }
-    bool polling, recording;
+    void RefreshDevice(int i) => Queue(i, "Refresh", new(), "Read");
     async void Poll()
     {
-        if (busy || polling || recording) return;
+        if (polling || recording) return;
         polling = true;
         try
         {
             var result = await Task.Run(() =>
             {
                 var all = Endpoint.Scan().ToArray();
-                var mouse = devices[0].Find(all);
-                bool blocked = Device.Conflict();
-                int? level = null;
-                if (!blocked && !busy && mouse != null && (tick++ % 20 == 0 || battery == "—"))
-                    try { level = devices[0].Battery(mouse); } catch { level = -1; }
-                return (blocked, level, usb: mouse != null, bt: all.Any(e => e.Path.Contains("pid&00ba") || e.Path.Contains("pid_00ba")), kb: devices[1].Find(all) != null);
+                return (all, blocked: Device.Conflict(), links: devices.Select(d => d.Find(all)).ToArray());
             });
-            conflict = result.blocked;
+            if (IsDisposed) return;
+            bool changed = !ready || result.blocked != conflict;
+            bool resume = conflict && !result.blocked;
+            conflict = result.blocked; ready = true;
             if (hooks != null) hooks.Suspended = conflict || recording;
-            if (!result.usb || conflict) battery = "—";
-            else if (result.level is int v)
+            var bluetooth = result.all.Any(e => e.Path.Contains("pid&00ba") || e.Path.Contains("pid_00ba"));
+            changed |= bt != bluetooth; bt = bluetooth;
+            for (int i = 0; i < 2; i++)
             {
-                battery = v < 0 ? "Unavailable" : v + "%";
-                if (v is >= 0 and <= 15 && !low) tray.ShowBalloonTip(5000, "Low battery", "Basilisk • " + battery, ToolTipIcon.Warning);
-                if (v >= 0) low = v <= 15;
+                bool connected = result.links[i] != null;
+                bool reconnect = !online[i] && connected;
+                if (online[i] != connected)
+                {
+                    changed = true; online[i] = connected;
+                    if (!connected) { actual[i].Clear(); Notice(devices[i].Name + " disconnected • draft preserved", true); }
+                }
+                if (connected && !conflict && (reconnect || resume)) RefreshDevice(i);
             }
-            tray.Text = ("Nexus • " + battery + " • " + activeName)[..Math.Min(63, ("Nexus • " + battery + " • " + activeName).Length)];
-            state.Text = $"{activeName}    /    Basilisk {(result.usb ? "USB " + battery : result.bt ? "Bluetooth • detection only" : "offline")}    /    Ornata {(result.kb ? "USB" : "offline")}    " + (conflict ? "⚠ Synapse detected • paused" : "");
-            if (automatic.Checked && !conflict && !busy)
+            if (conflict || !online[0]) { asleep = false; tray.Text = "Nexus"; battery = "—"; nextBattery = DateTime.MinValue; }
+            else if (DateTime.UtcNow >= nextBattery)
+            {
+                nextBattery = DateTime.UtcNow.AddSeconds(30);
+                Battery(result.links[0]!);
+            }
+            if (changed) Invalidate();
+            if (automatic && !dirty && !conflict && pending == 0 && palette < 0 && Enabled)
             {
                 Hooks.GetWindowThreadProcessId(Hooks.GetForegroundWindow(), out var pid);
                 if (pid == Environment.ProcessId || pid == 0) return;
@@ -246,16 +256,34 @@ class Dashboard : Form
                 {
                     foreground = app;
                     var n = profiles.FirstOrDefault(x => x.Value.ApplicationName.Equals(app, StringComparison.OrdinalIgnoreCase)).Key ?? baseline;
-                    if (n != activeName) { busy = false; Activate(n, false); return; }
+                    if (n != name) Switch(n, false);
                 }
             }
         }
-        catch (Exception ex) { state.Text = ex.Message; }
+        catch (Exception e) { Notice(e.Message, true); }
         finally { polling = false; }
+    }
+    async void Battery(Endpoint endpoint)
+    {
+        try
+        {
+            var v = await Task.Run(() => devices[0].Battery(endpoint));
+            if (IsDisposed || conflict || !online[0]) return;
+            if (asleep) { asleep = false; RefreshDevice(0); }
+            battery = v + "%";
+            if (v <= 15 && !low) tray.ShowBalloonTip(5000, "Low battery", "Basilisk • " + battery, ToolTipIcon.Warning);
+            low = v <= 15;
+        }
+        catch
+        {
+            if (IsDisposed || conflict || !online[0]) return;
+            asleep = true; battery = "Unavailable"; nextBattery = DateTime.UtcNow.AddSeconds(5);
+        }
+        if (!IsDisposed) { tray.Text = "Nexus • " + battery; Invalidate(); }
     }
     void Record()
     {
-        using var pad = new Form { Text = "Record inside this window • close to finish", Size = new(500, 260), KeyPreview = true };
+        using var pad = new Form { Text = "Record inside this window • close to finish", Size = new(500, 260), BackColor = card, KeyPreview = true };
         var events = new List<string>();
         var held = new HashSet<Keys>();
         var watch = new Stopwatch();
@@ -272,11 +300,7 @@ class Dashboard : Form
         if (hooks != null) hooks.Suspended = true;
         recording = true; pad.ShowDialog(this); recording = false;
         foreach (var k in held.ToArray()) Capture(k, true);
-        if (events.Count > 0) macro.Lines = events.ToArray();
+        if (events.Count > 0) { var script = string.Join(Environment.NewLine, events); Actions.Parse(script); p.Macro = script; Modified("Macro recorded"); }
         Configure();
     }
 }
-
-
-
-

@@ -78,9 +78,26 @@ static class Tests
             Check(fake.Writes == 1 && fake.Rate == 2 && fake.BackedUp);
             device.Transfer(fake, poll, "Restore", folder, () => false);
             Check(fake.Writes == 2 && fake.Rate == 1);
+            fake.IgnoreWrites = true;
+            try
+            {
+                device.Transfer(fake, poll, "Apply", folder, () => false);
+                throw new Exception("Unverified write marked successful");
+            }
+            catch (IOException ex) { Check(ex.Message.Contains("Requested 500 Hz") && ex.Message.Contains("device reported 1000 Hz")); }
+            var shortReply = Wire.Frame(15, 130, 3, 1, 5, 3);
+            shortReply[0] = 2;
+            Check(Wire.Decode(shortReply, 15, 130, 12)[2] == 3);
+            shortReply[10] = 1; shortReply[88] = Wire.Check(shortReply);
+            Reject(() => Wire.Decode(shortReply, 15, 130, 12));
+            shortReply[10] = 3;
+            Reject(() => Wire.Decode(shortReply, 15, 130, 12));
+            var effect = new Basilisk().Plan(new()).Last();
+            Check(effect.Read(new EffectReply(1)).SequenceEqual(new byte[] { 1, 0, 3, 0, 0, 0 }));
+            Reject(() => effect.Read(new EffectReply(8)));
             fake.Rate = 255;
             Reject(() => device.Transfer(fake, poll, "Apply", folder, () => false));
-            Check(fake.Writes == 2);
+            Check(fake.Writes == 3);
             foreach (var file in Directory.GetFiles(folder, "*.json")) File.Delete(file);
             Directory.Delete(folder);
             File.WriteAllText("test-result.txt", count + " passed"); return 0;
@@ -92,6 +109,7 @@ static class Tests
 
 class MockWire(string folder) : IWire
 {
+    public bool IgnoreWrites;
     public int Writes;
     public byte Rate = 1;
     public bool BackedUp;
@@ -102,8 +120,13 @@ class MockWire(string folder) : IWire
         {
             Writes++;
             BackedUp = Directory.GetFiles(folder, "*.json").Any(file => File.ReadAllText(file).Contains("Polling"));
-            Rate = args[0];
+            if (!IgnoreWrites) Rate = args[0];
         }
         return [Rate];
     }
+}
+
+sealed class EffectReply(byte led) : IWire
+{
+    public byte[] Exchange(byte group, byte cmd, byte len, params byte[] args) => [0, led, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 }

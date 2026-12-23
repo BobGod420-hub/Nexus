@@ -68,11 +68,11 @@ class Wire(SafeFileHandle h) : IWire
     }
     public static byte[] Decode(byte[] b, byte group, byte cmd, int len)
     {
+        // The Ornata returns only the effect header for spectrum and off.
+        if (b.Length == 90 && group == 15 && cmd == 130 && len == 12 && b[5] == 3 && b[8] == 1 && b[9] == 5 && b[10] is 0 or 3 && b[11..88].All(x => x == 0)) len = 3;
         if (b.Length != 90 || b[0] != 2 || b[1] != 31 || b[6] != group || b[7] != cmd ||
            b[88] != Check(b) || b[5] != len || b[2] != 0 || b[3] != 0 || b[4] != 0)
             throw new IOException($"Rejected response to {group:X2}/{cmd:X2}");
-        return b[8..(8 + len)];
+        return len == 3 && group == 15 && cmd == 130 ? b[8..20] : b[8..(8 + len)];
     }
 }
-
-
