@@ -8,8 +8,10 @@ record Setting(string Name, byte Group, byte Id, byte Size, byte[] Prefix, byte[
     public byte[] Read(IWire w)
     {
         var a = w.Exchange(Group, (byte)(Id | 128), Size, Prefix);
-        // 00B9 reports scroll LED 01 and storage 00 for the shared effect query.
-        if (Name == "Effect" && Prefix[1] == 0 && a[0] == 0 && a[1] == 1) { a[0] = 1; a[1] = 0; }
+        // 00B9 echoes storage 00 for the wheel. 02A2 omits the single-color
+        // breathing selector, but returns the actual color count and RGB.
+        if (Name == "Effect" && Prefix[1] == 1 && a[0] == 0 && a[1] == 1) a[0] = 1;
+        if (Name == "Effect" && a is [1, 5, 2, 0, 0, 1, _, _, _, 0, 0, 0]) a[3] = 1;
         if (Name == "Effect") a = a[..(a[2] == 2 && a[5] == 2 ? 12 : a[2] is 1 or 2 or 5 ? 9 : 6)];
         Validate(a);
         return a;
@@ -49,6 +51,7 @@ record Setting(string Name, byte Group, byte Id, byte Size, byte[] Prefix, byte[
 }
 abstract class Device(string name, string match, Features flags, byte led, byte brightness)
 {
+    public abstract IReadOnlyList<Effect> Effects { get; }
     public readonly string Name = name;
     public readonly Features Capabilities = flags;
     public Endpoint? Find(Endpoint[] all) => all.SingleOrDefault(e => e.Path.Contains(match) && e.Feature == 91 && e.UsagePage == 1);
@@ -114,12 +117,23 @@ abstract class Device(string name, string match, Features flags, byte led, byte 
                     original.TryAdd(pair.Key, pair.Value);
         }
         var changes = new List<(Setting key, byte[] value)>();
+        var errors = new List<string>();
+        var done = new List<string>();
+        bool dpiBlocked = false;
         foreach (var key in settings)
         {
             var target = action == "Restore" ? original.GetValueOrDefault(key.Name) : key.Desired;
             if (action != "Read" && target == null) continue;
             try
             {
+                if (action == "Restore" && target != null)
+                {
+                    // Upgrade earlier snapshots of the mouse broadcast LED to the wheel.
+                    if (key.Name == "Effect" && led == 1 && target is [1, 0, ..]) target[1] = 1;
+                    if (key.Name == "Effect" && led == 5 && target is [1, 5, 2, 0, 0, 1, _, _, _]) target[3] = 1;
+                }
+                if (key.Name == "Effect" && target is { Length: >= 3 } && !Effects.Contains((Effect)target[2]))
+                    throw new IOException($"0F/02 • {(Effect)target[2]} is not supported on {Name}. No effect sent.");
                 var old = key.Read(w);
                 report?.Invoke(key, old);
                 log.Add(key.Name + "   " + key.Describe(old));
@@ -133,34 +147,68 @@ abstract class Device(string name, string match, Features flags, byte led, byte 
                 before.Add(key.Name, old);
                 if (!old.SequenceEqual(target) || key.Name == "DPI" && changes.Any(c => c.key.Name == "Stages"))
                     changes.Add((key, target));
+                else done.Add($"{key.Name} already matches {key.Describe(old)}");
             }
-            catch (Exception ex) when (action == "Read") { log.Add(key.Name + "   " + ex.Message); }
+            catch (Exception ex)
+            {
+                if (action == "Read") log.Add(key.Name + "   " + ex.Message);
+                else
+                {
+                    errors.Add($"{key.Name} skipped • {ex.Message}");
+                    if (key.Name is "Stages" or "DPI") dpiBlocked = true;
+                }
+            }
         }
         if (action == "Read") return string.Join(Environment.NewLine, log);
-        if (changes.Count == 0) return log.Count == 0 ? "No settings selected" : "Already matches • " + string.Join(" • ", log);
-        Directory.CreateDirectory(folder);
-        var backup = Path.Combine(folder, DateTime.UtcNow.ToString("yyyyMMddHHmmssfffffff") + ".json");
-        Store.Save(backup, Store.Json(before));
-        var applied = new List<string>();
+        if (changes.Count > 0)
+        {
+            Directory.CreateDirectory(folder);
+            var backup = Path.Combine(folder, DateTime.UtcNow.ToString("yyyyMMddHHmmssfffffff") + ".json");
+            Store.Save(backup, Store.Json(before));
+        }
         foreach (var (key, value) in changes)
         {
+            if (blocked())
+            {
+                errors.Add("Synapse detected. Remaining writes paused.");
+                break;
+            }
+            if (dpiBlocked && key.Name is "Stages" or "DPI")
+            {
+                errors.Add($"{key.Name} skipped • dependent DPI step failed");
+                continue;
+            }
             try
             {
-                if (blocked()) throw new IOException("Synapse detected");
                 w.Exchange(key.Group, key.Id, (byte)value.Length, value);
                 var actual = key.Read(w);
                 report?.Invoke(key, actual);
                 if (!actual.SequenceEqual(value)) throw new IOException($"Requested {key.Describe(value)} • device reported {key.Describe(actual)} ({Convert.ToHexString(actual)})");
-                applied.Add(key.Name + " " + key.Describe(actual));
+                done.Add($"Verified {key.Name} {key.Describe(actual)}");
             }
-            catch (Exception ex) { throw new IOException($"Stopped at {key.Name}. {ex.Message} • Check backups"); }
+            catch (Exception ex)
+            {
+                errors.Add($"{key.Name} failed • {ex.Message}");
+                if (key.Name == "Stages") dpiBlocked = true;
+            }
         }
-        return "Verified " + string.Join(", ", applied);
+        if (errors.Count != 0) throw new ApplyException(errors, done);
+        return done.Count == 0 ? "No settings selected" : string.Join(Environment.NewLine, done);
     }
 }
-sealed class Ornata() : Device("Ornata V3 X", "vid_1532&pid_02a2&mi_02", Features.Lighting, 5, 5);
-sealed class Basilisk() : Device("Basilisk V3 X", "vid_1532&pid_00b9&mi_00", Features.Lighting | Features.Battery | Features.Sleep | Features.Polling | Features.Dpi, 0, 1)
+sealed class ApplyException(List<string> errors, List<string> done)
+    : IOException((done.Count > 0 ? "Partial success • " : "") + errors[0] +
+        (done.Count > 0 ? " • " + done[0] : ""))
 {
+    public IEnumerable<string> Steps => errors.Concat(done);
+}
+sealed class Ornata() : Device("Ornata V3 X", "vid_1532&pid_02a2&mi_02", Features.Lighting, 5, 5)
+{
+    public override IReadOnlyList<Effect> Effects { get; } = [Effect.Static, Effect.Breathing, Effect.Spectrum, Effect.Off];
+}
+sealed class Basilisk() : Device("Basilisk V3 X", "vid_1532&pid_00b9&mi_00", Features.Lighting | Features.Battery | Features.Sleep | Features.Polling | Features.Dpi, 1, 1)
+{
+    public override IReadOnlyList<Effect> Effects { get; } = [Effect.Static, Effect.Breathing, Effect.Spectrum, Effect.Wave, Effect.Reactive, Effect.Off];
     public override IEnumerable<Setting> Plan(Profile p)
     {
         var v = p.Values();

@@ -149,6 +149,7 @@ partial class Dashboard : Form
     async void Queue(int index, string label, Profile target, string action = "Apply", int delay = 0)
     {
         string id = index + label;
+        if (pending == 0) failures.Clear();
         if (debounce.Remove(id, out var prior)) prior.Cancel();
         using var token = new CancellationTokenSource();
         debounce[id] = token; pending++; failures.Remove(id);
@@ -178,7 +179,9 @@ partial class Dashboard : Form
                         if (index == 0 && asleep) { asleep = false; nextBattery = DateTime.MinValue; }
                         result = "Read " + readings.Count + " settings";
                     }
-                    Notice(devices[index].Name + "   /   " + result);
+                    var steps = result.Split(Environment.NewLine);
+                    foreach (var step in steps.Skip(1)) history.Insert(0, devices[index].Name + "   " + step);
+                    Notice(devices[index].Name + "   /   " + steps[0] + (steps.Length > 1 ? $" • {steps.Length} steps verified (see Activity)" : ""));
                 }
                 finally
                 {
@@ -191,6 +194,8 @@ partial class Dashboard : Form
         catch (OperationCanceledException) { }
         catch (Exception e)
         {
+            if (e is ApplyException failed)
+                foreach (var step in failed.Steps) history.Insert(0, devices[index].Name + "   " + step);
             var reason = devices[index].Name + "   /   " + label + " • " + e.Message;
             Action again = () => Queue(index, label, target, action);
             failures[id] = (reason, again);

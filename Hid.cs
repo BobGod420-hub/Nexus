@@ -68,10 +68,23 @@ class Wire(SafeFileHandle h) : IWire
     }
     public static byte[] Decode(byte[] b, byte group, byte cmd, int len)
     {
-        if (b.Length != 90 || b[0] != 2 || b[1] != 31 || b[6] != group || b[7] != cmd ||
+        if (b.Length != 90 || b[1] != 31 || b[6] != group || b[7] != cmd ||
             b[88] != Check(b) || b[2] != 0 || b[3] != 0 || b[4] != 0)
             throw new IOException($"Rejected response to {group:X2}/{cmd:X2}");
 
+        if (b[0] != 2)
+        {
+            string reason = b[0] switch
+            {
+                1 => "Device busy. Retry shortly.",
+                3 => "Firmware reported a failure.",
+                4 => "Device timed out.",
+                5 when group == 15 && cmd == 2 => "Effect not supported by this device.",
+                5 => "Command not supported by this device.",
+                _ => "Unexpected device status."
+            };
+            throw new IOException($"{group:X2}/{cmd:X2} • {reason} (status {b[0]:X2})");
+        }
         // 02A2 returns the actual effect length, even though we request 12 bytes.
         // Normalize only complete keyboard effects with zero padding.
         if (b[5] != len)

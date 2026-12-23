@@ -91,7 +91,18 @@ partial class Dashboard
         if ((i == 0 ? p.Mouse : p.Keyboard) == Effect.Unchanged && actual[i].TryGetValue("Effect", out var a) && a.Length >= 9) return C(a[6] << 16 | a[7] << 8 | a[8]);
         return Hex(Rgb(i));
     }
-    void Sync(bool v) { p.Sync = v; Modified(v ? "Lighting linked • next edit controls both devices" : "Lighting unlinked"); if (v) { SendEffect(); if (p.MouseBrightness >= 0) Brightness(p.MouseBrightness); } }
+    IReadOnlyList<Effect> AvailableEffects => p.Sync ? devices[0].Effects.Intersect(devices[1].Effects).ToArray() : devices[LightIndex].Effects;
+    void Sync(bool v)
+    {
+        if (v && Mode(0) != Effect.Unchanged && !devices[1].Effects.Contains(Mode(0)))
+        {
+            Notice($"0F/02 • {Mode(0)} is not supported on the keyboard. Choose a shared effect before linking.", true);
+            return;
+        }
+        p.Sync = v;
+        Modified(v ? "Lighting linked" : "Lighting unlinked");
+        if (v) { SendEffect(); if (p.MouseBrightness >= 0) Brightness(p.MouseBrightness); }
+    }
     void SendEffect(bool mouseOnly = false)
     {
         dirty = true;
@@ -125,10 +136,11 @@ partial class Dashboard
         Box(x, y, w, m ? 480 : 281, card, 15, edge);
         T("Lighting", x + 20, y + 13, 20, ink, true);
         Toggle("Sync devices", x + w - 210, y + 17, 189, p.Sync, Sync);
-        int cell = (w - 32) / 6;
+        var modes = AvailableEffects;
+        int cell = (w - 32) / modes.Count;
         int j = 0;
         var color = Light(index);
-        foreach (var mode in new[] { Effect.Static, Effect.Breathing, Effect.Spectrum, Effect.Wave, Effect.Reactive, Effect.Off })
+        foreach (var mode in modes)
         {
             int a = x + 18 + cell * j++, b = y + (m ? 73 : 56);
             bool on = Mode(index) == mode;
@@ -166,7 +178,7 @@ partial class Dashboard
         Slider(bx + 118, by + 14, 325, 0, 100, Math.Max(0, level), mint, Brightness);
         T(level < 0 ? "—" : level + "%", bx + 463, by, 15, mint, true);
         if (m) { Line(x + 22, 521, 1164, 521, edge); T("Reported by device", x + 21, 545, 15, muted); T(Value(0, "Effect") + "   ·   " + Value(0, "Brightness"), x + 21, 577, 19, ink, true); }
-        T("Picking a color sets Static for effects without a fixed color.", x + 20, m ? 624 : 615, 13, muted);
+        T(p.Sync ? "Linked devices show shared effects only." : m ? "Scroll wheel only. No programmable logo on this model." : "One backlight zone. Wave and Reactive are unsupported.", x + 20, m ? 624 : 615, 13, muted);
     }
     Color sample;
     void OpenPicker(int n) { palette = n; sample = n == 5 ? Light(LightIndex) : Hex(Swatches()[n]); }
@@ -182,7 +194,7 @@ partial class Dashboard
         else
         {
             int i = LightIndex;
-            var mode = Mode(i) is Effect.Breathing or Effect.Reactive ? Mode(i) : Effect.Static;
+            var mode = AvailableEffects.Contains(Mode(i)) && Mode(i) is Effect.Breathing or Effect.Reactive ? Mode(i) : Effect.Static;
             if (i == 0) { p.MouseRgb = hex; p.Mouse = mode; p.FollowStage = false; } else { p.KeyboardRgb = hex; p.Keyboard = mode; }
             SendEffect();
         }

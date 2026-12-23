@@ -114,7 +114,7 @@ partial class Dashboard
             T("CONTROL MAP", 301, 202, 12, muted, true);
             MouseArt(348, 235, .81f, Light(0), true);
             T(new[] { "Scroll wheel", "Logo", "Forward button", "Back button", "DPI control" }[zone], 292, 530, 18, ink, true, 284, true);
-            T(zone <= 1 ? "Shared lighting group" : zone == 4 ? "Select a stage to test" : "Windows button mapping", 291, 563, 14, muted, false, 284, true);
+            T(zone <= 1 ? "Scroll wheel lighting" : zone == 4 ? "Select a stage to test" : "Windows button mapping", 291, 563, 14, muted, false, 284, true);
             Line(302, 602, 565, 602, edge);
             T(Value(0, "DPI") + " DPI   ·   " + Value(0, "Polling"), 286, 618, 14, mint, true, 296, true);
         }

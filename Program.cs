@@ -104,11 +104,12 @@ static class Tests
                 Reject(() => Wire.Decode(invalid, 15, 130, 12));
             }
             var effect = new Basilisk().Plan(new()).Last();
-            Check(effect.Read(new EffectReply(1)).SequenceEqual(new byte[] { 1, 0, 3, 0, 0, 0 }));
+            Check(effect.Read(new EffectReply(1)).SequenceEqual(new byte[] { 1, 1, 3, 0, 0, 0 }));
             Reject(() => effect.Read(new EffectReply(8)));
             fake.Rate = 255;
             Reject(() => device.Transfer(fake, poll, "Apply", folder, () => false));
             Check(fake.Writes == 3);
+            LightingTests.Run(folder, Check);
             foreach (var file in Directory.GetFiles(folder, "*.json")) File.Delete(file);
             Directory.Delete(folder);
             File.WriteAllText("test-result.txt", count + " passed"); return 0;
@@ -141,4 +142,3 @@ sealed class EffectReply(byte led) : IWire
 {
     public byte[] Exchange(byte group, byte cmd, byte len, params byte[] args) => [0, led, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 }
-

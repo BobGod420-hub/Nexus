@@ -15,12 +15,12 @@ Use a noncritical desktop. Record Windows version, firmware, result, readback an
 - [ ] Test 125, 500 and 1000 Hz separately using an independent event-rate monitor. Read each back.
 - [ ] Set 60 and 900 seconds if readable. Check actual idle and wake. Record lift-off distance as unsupported.
 - [ ] Test left, right, middle, back, forward and each remaining physical control separately. Record the Windows event or lack thereof. Map one at a time to a mouse tap, key tap, macro, DPI cycle and next profile in a harmless app. Keep F12 available. Confirm what happens on other mice.
-- [ ] Observe wheel and logo separately for static red/green/blue, breathing, spectrum, wave, reactive on click and off. Check 0/50/100% brightness. Record rejected effects and shared zones.
+- [ ] Observe the wheel for static red/green/blue, breathing, spectrum, wave, reactive on click and off. Check 0/50/100% brightness. Record rejected effects and shared zones.
 - [ ] Switch dongle to Bluetooth and back, both with and without receiver present. Check status and retained profiles. Bluetooth configuration is unsupported.
 
 ## Ornata
 
-- [ ] Confirm 02A2. Test static red/green/blue, breathing, spectrum, wave, reactive on keypress and off. Compare all visible zones and 0/50/100% brightness. Record independent zones as unsupported.
+- [ ] Confirm 02A2. Verify Wave and Reactive are absent. Test static red/green/blue, breathing, spectrum and off. Compare all visible zones and 0/50/100% brightness. Record independent zones as unsupported.
 - [ ] Toggle Game mode with mappings enabled. Check both Windows keys outside Nexus, then disable and confirm normal behavior.
 - [ ] Bind a function key to MediaPlayPause and volume controls. Check physical media and Fn combinations independently. Verify macro and next profile bindings. Confirm F12 disables hooks.
 

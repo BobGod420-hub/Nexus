@@ -36,7 +36,7 @@ partial class Dashboard
         Box(105, 112, 18, 19, C(0x404854), 5);
         for (int i = 0; i < 2; i++) Box(28, 110 + 36 * i, 17, 31, zone == 2 + i && interactive ? mint : C(0x505c6c), 6);
         for (int row = 0; row < 8; row++) for (int col = 0; col < 4; col++) Dot(24 + col * 6 - row / 2, 205 + row * 6, 1, C(0x3e4650));
-        for (int i = 0; i < 3; i++) Line(104 + i * 9, 260, 113 + i * 9, 239, light, 4);
+        for (int i = 0; i < 3; i++) Line(104 + i * 9, 260, 113 + i * 9, 239, muted, 4);
         g.Restore(save);
         if (!interactive) return;
         void Target(int n, int a, int b, string label, int dx, int dy)
@@ -48,7 +48,7 @@ partial class Dashboard
             Btn(label, dx, dy, 80, () => ChooseZone(n), false, active, 30);
             Hit(cx - 14, cy - 14, 28, 28, () => ChooseZone(n));
         }
-        Target(0, 115, 68, "Wheel", 504, 228); Target(1, 119, 252, "Logo", 504, 433);
+        Target(0, 115, 68, "Wheel", 504, 228);
         Target(2, 35, 125, "Forward", 287, 264); Target(3, 34, 164, "Back", 287, 344);
         Target(4, 114, 122, "DPI", 504, 306);
     }
