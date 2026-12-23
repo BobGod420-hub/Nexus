@@ -68,11 +68,32 @@ class Wire(SafeFileHandle h) : IWire
     }
     public static byte[] Decode(byte[] b, byte group, byte cmd, int len)
     {
-        // The Ornata returns only the effect header for spectrum and off.
-        if (b.Length == 90 && group == 15 && cmd == 130 && len == 12 && b[5] == 3 && b[8] == 1 && b[9] == 5 && b[10] is 0 or 3 && b[11..88].All(x => x == 0)) len = 3;
         if (b.Length != 90 || b[0] != 2 || b[1] != 31 || b[6] != group || b[7] != cmd ||
-           b[88] != Check(b) || b[5] != len || b[2] != 0 || b[3] != 0 || b[4] != 0)
+            b[88] != Check(b) || b[2] != 0 || b[3] != 0 || b[4] != 0)
             throw new IOException($"Rejected response to {group:X2}/{cmd:X2}");
-        return len == 3 && group == 15 && cmd == 130 ? b[8..20] : b[8..(8 + len)];
+
+        // 02A2 returns the actual effect length, even though we request 12 bytes.
+        // Normalize only complete keyboard effects with zero padding.
+        if (b[5] != len)
+        {
+            if (group != 0x0F || cmd != 0x82 || len != 12 || !CompleteBacklightEffect(b))
+                throw new IOException($"Unexpected reply length {b[5]} for {group:X2}/{cmd:X2} (requested {len})");
+        }
+        return b[8..(8 + len)];
+    }
+
+    static bool CompleteBacklightEffect(byte[] frame)
+    {
+        int size = frame[5];
+        if (size is < 3 or > 9 || frame[8] != 1 || frame[9] != 5 ||
+            frame.AsSpan(8 + size, 80 - size).IndexOfAnyExcept((byte)0) >= 0)
+            return false;
+        return frame[10] switch
+        {
+            0 or 3 => size is 3 or 6,
+            1 or 2 or 5 => size == 9 && frame[13] == 1,
+            4 => size is 5 or 6,
+            _ => false
+        };
     }
 }

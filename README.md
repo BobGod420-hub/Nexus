@@ -8,7 +8,7 @@ Independent Windows 11 x64 device studio for Razer devices. Not affiliated with 
 | Basilisk V3 X HyperSpeed | Bluetooth 00BA | Best-effort detection only |
 | Ornata V3 X | USB 1532:02A2 MI_02 | Single backlight group and brightness |
 
-Windows enumerated both USB targets. The mouse passed live stage, polling and color write/readback checks. Keyboard testing covered reads only. An unsupported read blocks that device's pending changes. Use one unit per model. Snapshots are model-specific, not serial-specific.
+Windows enumerated both USB targets. The mouse passed live stage, polling and color write/readback checks. The keyboard passed static color writes and readback. An unsupported read blocks that device's pending changes. Use one unit per model. Snapshots are model-specific, not serial-specific.
 
 ## Build and launch
 

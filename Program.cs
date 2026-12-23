@@ -92,6 +92,17 @@ static class Tests
             Reject(() => Wire.Decode(shortReply, 15, 130, 12));
             shortReply[10] = 3;
             Reject(() => Wire.Decode(shortReply, 15, 130, 12));
+            var blue = Wire.Frame(15, 130, 9, 1, 5, 1, 0, 0, 1, 0x41, 0x9B, 0xFF);
+            blue[0] = 2;
+            var decoded = Wire.Decode(blue, 15, 130, 12);
+            Check(blue[88] == 165 && decoded.Length == 12 && Convert.ToHexString(decoded[..9]) == "010501000001419BFF");
+            foreach (var offset in new[] { 5, 9, 13, 17 })
+            {
+                var invalid = blue.ToArray();
+                invalid[offset] ^= 1;
+                invalid[88] = Wire.Check(invalid);
+                Reject(() => Wire.Decode(invalid, 15, 130, 12));
+            }
             var effect = new Basilisk().Plan(new()).Last();
             Check(effect.Read(new EffectReply(1)).SequenceEqual(new byte[] { 1, 0, 3, 0, 0, 0 }));
             Reject(() => effect.Read(new EffectReply(8)));
@@ -130,3 +141,4 @@ sealed class EffectReply(byte led) : IWire
 {
     public byte[] Exchange(byte group, byte cmd, byte len, params byte[] args) => [0, led, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 }
+
