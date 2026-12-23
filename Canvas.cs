@@ -118,7 +118,7 @@ partial class Dashboard
         if (s <= 0) return;
         g.TranslateTransform((ClientSize.Width - W * s) / 2, (ClientSize.Height - H * s) / 2); g.ScaleTransform(s, s);
         Shell();
-        if (page == 0) Overview(); else if (page <= 2) DevicePage(); else if (page == 3) MacroPage(); else Preferences();
+        if (page == 0) Overview(); else if (page <= 2) DevicePage(); else if (page == 3) MacroPage(); else if(page==5)LogitechPage();else Preferences();
         Footer();
         if (palette >= 0) Picker();
     }

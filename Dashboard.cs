@@ -70,7 +70,7 @@ partial class Dashboard : Form
                 await Task.Delay(30000);
                 process.Refresh();
                 var cpu = (process.TotalProcessorTime - start).TotalSeconds * 100 / clock.Elapsed.TotalSeconds;
-                File.WriteAllText("idle.txt", $"USB {online[0]}/{online[1]} conflict {conflict} battery {battery} | {cpu:F3}% one core | {cpu / Environment.ProcessorCount:F3}% system | {process.WorkingSet64 / 1048576d:F1} MiB WS | {process.PrivateMemorySize64 / 1048576d:F1} MiB private");
+                File.WriteAllText("idle.txt", $"Logitech {logi.Count} paused {logiPaused} USB {online[0]}/{online[1]} conflict {conflict} battery {battery} | {cpu:F3}% one core | {cpu / Environment.ProcessorCount:F3}% system | {process.WorkingSet64 / 1048576d:F1} MiB WS | {process.PrivateMemorySize64 / 1048576d:F1} MiB private");
                 exit = true; Close();
             }
         };
@@ -110,6 +110,7 @@ partial class Dashboard : Form
     void ApplyProfile()
     {
         for (int i = 0; i < 2; i++) if (devices[i].HasChanges(p)) Queue(i, "Profile", Clone(p));
+        ApplyLogitech();
         if (pending == 0) Notice("Local profile active • " + name);
     }
     void Import()
@@ -224,9 +225,10 @@ partial class Dashboard : Form
             var result = await Task.Run(() =>
             {
                 var all = Endpoint.Scan().ToArray();
-                return (all, blocked: devices[0].Blocked(), links: devices.Select(d => d.Find(all)).ToArray());
+                return (all, logi:Logitech.Model.Detect(all).ToArray(),paused:all.Any(e=>e.Vendor is 0x046D or 0x17EF)&&Logitech.Conflicts.Active(), blocked: devices[0].Blocked(), links: devices.Select(d => d.Find(all)).ToArray());
             });
             if (IsDisposed) return;
+            ScanLogitech(result.logi,result.paused);
             bool changed = !ready || result.blocked != conflict;
             bool resume = conflict && !result.blocked;
             conflict = result.blocked; ready = true;

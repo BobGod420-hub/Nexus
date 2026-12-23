@@ -12,14 +12,16 @@ record Model(string Bus,string Vid,string Pid,string Name,string Protocol,string
     public bool CanProbe=>Protocol!="CENTURION" && Protocol!="Centurion" && Pid!="0B39" && Sources.Length>0;
     public static IEnumerable<(Model model,Endpoint[] paths)> Detect(Endpoint[] endpoints)
     {
-        foreach(var group in endpoints.Where(e=>e.Vendor is 0x046D or 0x17EF).GroupBy(e=>Regex.Replace(e.Path,@"&col[\da-f]{2}","").Split('#')[1]))
+        foreach(var group in endpoints.Where(e=>e.Vendor is 0x046D or 0x17EF).GroupBy(e=>Regex.Replace(Regex.Replace(e.Path,@"&col[\da-f]{2}",""),@"&[\da-f]{4}#\{.*$","")))
         {
             var e=group.First();
             string pid=e.Product.ToString("X4"),vid=e.Vendor.ToString("X4");
             var model=Lookup("RX",vid,pid)??Lookup(e.Bluetooth?"BT":"USB",vid,pid);
             if(model==null && e.Vendor!=0x046D)continue;
             model??=new(e.Bluetooth?"BT":"USB",vid,pid,pid=="0B39"?"G321 LIGHTSPEED":"Logitech "+pid,"","",0,"",-1,[],[]);
-            yield return (model,group.ToArray());
+            var sorted=group.OrderBy(e=>e.Path,StringComparer.Ordinal).ToArray();
+            if(model.Interface>=0&&e.Path.Contains("&mi_")&&!e.Path.Contains($"&mi_{model.Interface:x2}"))continue;
+            yield return (model,sorted);
         }
     }
 }

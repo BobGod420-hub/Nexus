@@ -12,28 +12,32 @@ static class Gaming
         }
         return crc;
     }
-    static byte[] Sector(FeatureTable f,int address)
+    static byte[] Sector(FeatureTable f,int address,int size)
     {
-        byte[] data=new byte[256];
-        for(int i=0;i<256;i+=16){
-            var block=f.Call(Onboard,5,[..Numbers.Big(address),..Numbers.Big(i)]);
+        byte[] data=new byte[size];
+        for(int i=0;i<size;i+=16){
+            int pos=Math.Min(i,size-16);
+            var block=f.Call(Onboard,5,[..Numbers.Big(address),..Numbers.Big(pos)]);
             if(block.Length!=16)throw new IOException("Incomplete profile sector");
-            block.CopyTo(data,i);
+            block.CopyTo(data,pos);
         }
-        if(Crc(data.AsSpan(0,254))!=Numbers.Word(data,254))throw new IOException("Profile checksum mismatch");
+        if(Crc(data.AsSpan(0,size-2))!=Numbers.Word(data,size-2))throw new IOException("Profile checksum mismatch");
         return data;
     }
-    static void UpdateStage(FeatureTable f,int sector,int offset,int dpi)
+    static void UpdateStage(FeatureTable f,int sector,int offset,int dpi,int size,string folder)
     {
-        var bytes=Sector(f,sector);
+        var bytes=Sector(f,sector,size);
+        if(Numbers.Word(f.Call(Onboard,4))!=sector)throw new IOException("Active profile changed");
+        Store.Save(Path.Combine(folder,"Sectors",Guid.NewGuid()+".json"),Store.Json(new{sector,bytes}));
+        if(Conflicts.Active())throw new IOException("Logitech software active");
         BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(offset),checked((ushort)dpi));
-        BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(254),Crc(bytes.AsSpan(0,254)));
-        f.Call(Onboard,6,[..Numbers.Big(sector),0,0,1,0]);
-        for(int i=0;i<256;i+=16)f.Call(Onboard,7,bytes[i..(i+16)]);
+        BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(size-2),Crc(bytes.AsSpan(0,size-2)));
+        f.Call(Onboard,6,[..Numbers.Big(sector),0,0,..Numbers.Big(size)]);
+        for(int i=0;i<size;i+=16)f.Call(Onboard,7,bytes[i..Math.Min(size,i+16)]);
         f.Call(Onboard,8);
-        if(!Sector(f,sector).SequenceEqual(bytes))throw new IOException("Profile sector verification failed");
+        if(!Sector(f,sector,size).SequenceEqual(bytes))throw new IOException("Profile sector verification failed");
     }
-    public static IEnumerable<ControlSpec> Profiles(FeatureTable f)
+    public static IEnumerable<ControlSpec> Profiles(FeatureTable f,string folder="")
     {
         var info=f.Call(Onboard,0);
         if(info.Length<10||info[0]!=1||info[2]!=1||info[1] is <1 or >5||info[3] is 0 or >16)yield break;
@@ -49,8 +53,9 @@ static class Gaming
         if(!valid.Contains(active))yield break;
         yield return new("profile","Active onboard profile",Features.Profiles,Current,valid.Contains,
             v=>f.Call(Onboard,3,Numbers.Big(v)),Hint:string.Join(", ",valid));
-        if(Numbers.Word(info,7)!=256)yield break;
-        var bytes=Sector(f,active);
+        int size=Numbers.Word(info,7);
+        if(size is not (255 or 256))yield break;
+        var bytes=Sector(f,active,size);
         var available=f.Has(0x2201)?Pointer.Values(f.Call(0x2201,1,0,0,0)):[];
         var stages=new List<int>();
         for(int i=0;i<5;i++){
@@ -58,9 +63,9 @@ static class Gaming
             int value=BinaryPrimitives.ReadUInt16LittleEndian(bytes.AsSpan(offset));
             if(value is 0 or 65535)continue;
             stages.Add(i);
-            int Read()=>BinaryPrimitives.ReadUInt16LittleEndian(Sector(f,active).AsSpan(offset));
+            int Read()=>BinaryPrimitives.ReadUInt16LittleEndian(bytes.AsSpan(offset));
             yield return new($"sector{active}.{i}",$"P{active} · DPI {i+1}",Features.Profiles,Read,
-                available.Contains,available.Contains(value)?v=>UpdateStage(f,active,offset,v):null,Hint:"Advertised DPI values · changes onboard memory");
+                available.Contains,available.Contains(value)&&folder!=""?v=>{UpdateStage(f,active,offset,v,size,folder);bytes=Sector(f,active,size);}:null,Hint:"Advertised DPI values · changes onboard memory");
         }
         yield return new("stage","Active DPI stage",Features.Dpi,()=>f.Call(Onboard,11)[0]+1,
             v=>stages.Contains(v-1)&&Current()==active,v=>f.Call(Onboard,12,(byte)(v-1)),Hint:string.Join(", ",stages.Select(i=>i+1)));

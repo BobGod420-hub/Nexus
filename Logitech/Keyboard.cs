@@ -64,7 +64,7 @@ sealed partial class Device
         void Add(IEnumerable<ControlSpec> controls){foreach(var control in controls)add(control);}
         attempt("Keyboard",()=>Add(Keyboard.Build(f)));
         if(f.Has(0x1815))attempt("Hosts",()=>Add(Keyboard.Hosts(f)));
-        if(f.Has(0x8100))attempt("Onboard",()=>Add(Gaming.Profiles(f)));
+        if(f.Has(0x8100))attempt("Onboard",()=>Add(Gaming.Profiles(f,Folder)));
         if(f.Has(0x8070)||f.Has(0x8071))attempt("Lighting",()=>Add(Gaming.Lights(f)));
         if(f.Has(0x8061)&&!f.Has(0x8060)){
             attempt("Report rate",()=>{

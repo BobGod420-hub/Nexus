@@ -28,7 +28,8 @@ partial class Dashboard
             T(Link(i), 32, y + 62, 14, online[i] ? mint : warn, true, 190);
             Hit(16, y, 216, 100, () => Navigate(n + 1));
         }
-        Nav(3, 465, "Macro studio", "≋"); Nav(4, 521, "Preferences", "⚙");
+        Nav(5, 433, $"Logitech  ·  {logi.Count}", "◇");
+        Nav(3, 491, "Macro studio", "≋"); Nav(4, 543, "Preferences", "⚙");
         Line(26, 609, 218, 609, edge);
         Toggle("Follow apps", 28, 637, 190, automatic, v => { automatic = v; foreground = ""; Notice(v ? "Following saved profiles when the draft is clean" : "Follow apps paused"); });
         Toggle("Start with Windows", 28, 690, 190, startup, v =>
@@ -38,7 +39,8 @@ partial class Dashboard
             startup = v; Notice(v ? "Windows startup enabled" : "Windows startup disabled");
         });
         T("LOCAL   /   " + (dirty ? "UNSAVED" : "SAVED"), 29, 750, 12, dirty ? warn : muted, true);
-        T(page switch { 0 => "Overview", 1 => "Basilisk V3 X HyperSpeed", 2 => "Ornata V3 X", 3 => "Macro studio", _ => "Preferences" }, 280, 25, 29, ink, true);
+        T(page switch { 0 => "Overview", 1 => "Basilisk V3 X HyperSpeed", 2 => "Ornata V3 X", 3 => "Macro studio", 5 => "Logitech devices", _ => "Preferences" }, 280, 25, 29, ink, true);
+        if(page==0 && logi.Count>0)Btn(logi[0].Name+(logi.Count>1?"  +"+(logi.Count-1):"")+"   →",910,80,278,()=>Navigate(5));
         T("PROFILE", 815, 33, 12, muted, true);
         Btn((dirty ? "●  " : "") + name + "   ▾", 885, 24, 185, Profiles, false, dirty, 40);
         Btn("Save", 1081, 24, 107, () => Save(), true, false, 40);
@@ -54,16 +56,16 @@ partial class Dashboard
             }
             Btn("Refresh", 1082, 80, 106, () => RefreshDevice(page - 1));
         }
-        else T(page switch { 0 => "Your devices, live settings and shortcuts.", 3 => "Record a sequence and assign it to a key or button.", _ => "Profile behavior, files and recovery." }, 280, 81, 16, muted);
+        else T(page switch { 0 => "Your devices, live settings and shortcuts.", 5 => "Connected devices and receiver slots   /   Hardware verification pending", 3 => "Record a sequence and assign it to a key or button.", _ => "Profile behavior, files and recovery." }, 280, 81, 16, muted);
         int index = page == 2 ? 1 : 0;
-        string banner = !ready ? "Detecting devices…" : conflict ? "Synapse is running. Close it and Razer App Engine to resume device access." :
+        string banner = page is 0 or 5 && logiPaused ? "Logitech access paused. Exit Options+, G HUB and their background agents to resume." : !ready ? "Detecting devices…" : conflict && page!=5 ? "Synapse is running. Close it and Razer App Engine to resume device access." :
             page <= 1 && asleep ? "Receiver connected, mouse not responding. Move it to wake or check the battery." : page <= 2 && !online[index] ? index == 0 && bt ? "Bluetooth detected. Connect the 2.4 GHz receiver to change settings." : "Disconnected. Reconnect the " + (index == 0 ? "USB receiver" : "keyboard cable") + " to resume. Your draft is preserved." :
             page == 0 && !online[1] ? "Ornata disconnected. Reconnect the USB cable to resume." : "";
         if (banner != "") { Box(280, 134, 908, 38, C(0x392920), 8); T(banner, 296, 140, 14, warn, true); }
         else
         {
             Dot(289, 151, 4, mint);
-            T(page switch { 1 => "Live changes   /   Device readings shown below", 2 => "One shared backlight   /   Select a region to preview", 3 => "Recording is limited to the capture window", 4 => "Stored on this PC", _ => "Connected devices   /   " + online.Count(v => v) + " of 2" }, 301, 138, 14, muted);
+            T(page switch { 1 => "Live changes   /   Device readings shown below", 2 => "One shared backlight   /   Select a region to preview", 3 => "Recording is limited to the capture window", 4 => "Stored on this PC", 5 => "Tier 2 · protocol tested only      /      Tier 3 · detection only", _ => "Connected devices   /   " + online.Count(v => v) + " of 2 Razer   ·   "+logi.Count+" Logitech" }, 301, 138, 14, muted);
         }
     }
     void Footer()
