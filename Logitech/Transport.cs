@@ -88,12 +88,27 @@ sealed class HidLink:ILink
             try{await Task.WhenAll(tasks).ConfigureAwait(false);}catch{ /* Losing reads are cancelled. */ }
         }
     }
-    static async Task<byte[]> Receive(FileStream stream,int size,byte[] request,CancellationToken cancel)
+    readonly System.Collections.Concurrent.ConcurrentQueue<byte[]> events=new();
+    public byte[] Next(int timeout)
+    {
+        if(events.TryDequeue(out var item))return item;
+        using var limit=new CancellationTokenSource(timeout);
+        var tasks=pipes.Select(p=>Receive(p.Stream,p.In,[],limit.Token)).ToArray();
+        try{return Task.WhenAny(tasks).GetAwaiter().GetResult().GetAwaiter().GetResult();}
+        catch(OperationCanceledException){throw new IOException("Pairing timed out. Check the slot list.");}
+        finally{limit.Cancel();try{Task.WhenAll(tasks).GetAwaiter().GetResult();}catch{}}
+    }
+    async Task<byte[]> Receive(FileStream stream,int size,byte[] request,CancellationToken cancel)
     {
         var bytes=new byte[size];
         while(true){
             int n=await stream.ReadAsync(bytes,cancel).ConfigureAwait(false);
             if(n==0)throw new EndOfStreamException();
+            if(n>=7 && bytes[1]==255 && bytes[2] is 0x4f or 0x4d or 0x54){
+                if(request.Length==0)return bytes[..n];
+                if(events.Count<32)events.Enqueue(bytes[..n]);
+            }
+            if(request.Length==0)continue;
             if(Frame.Match(request,bytes.AsSpan(0,n)) is byte[] data)return data;
         }
     }

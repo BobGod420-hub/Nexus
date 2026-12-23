@@ -101,6 +101,8 @@ sealed partial class Device : IDevice
         }else{
             foreach(var (key,value) in wanted){
                 try{
+                    if(key.StartsWith("sector",StringComparison.Ordinal)&&op is not ("Manual" or "Restore"))
+                        throw new IOException("Onboard memory edits require manual confirmation");
                     if(!Controls.TryGetValue(key,out var spec)||!spec.Writable||!spec.Allowed!(value))
                         throw new IOException("Unavailable or outside advertised choices");
                     var old=spec.Inspect();Values[key]=old;

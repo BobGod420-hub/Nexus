@@ -40,7 +40,42 @@ static class FeatureTests
         wheel[2].Set(32);check(link.Calls.Last().fn==2&&link.Calls.Last().data.SequenceEqual(new byte[]{0,32,0}));
         var key=Buttons.Build(f).First();key.Set(196);
         check(link.Calls.Last().data.SequenceEqual(new byte[]{0,195,0,0,196})&&!key.Allowed!(8));
+        More(check);
         var profile=new Profile{DeviceValues=new(){["test"]=new(){["dpi"]=800}}};
         check(Store.Read(Store.Json(profile)).DeviceValues["test"]["dpi"]==800);
+    }
+    static void More(Action<bool> check)
+    {
+        using var link=new Fake(0x1982,0x40a2,0x8100,0x8070,0x8061);
+        link.Reply=(id,fn,data)=>(id,fn) switch{
+            (0x1982,0)=>[1,24,32,0,0,3,2,0,4,0,6,0],
+            (0x1982,2)=>[6],
+            (0x8100,0)=>[1,3,1,2,0,5,4,0,64,0],
+            (0x8100,2)=>[1,0,0],
+            (0x8100,4)=>[0,1,0],
+            (0x8100,5)=>[0,(byte)(data[3]/4+1),1,0],
+            (0x8070,0)=>[1,0,0,0,1],
+            (0x8070,1)=>[0,0,1,2,0],
+            (0x8070,2)=>[0,data[1],0,data[1]],
+            (0x8070,14)=>[0,1,255,255,255,0,0,0,0,0,0,0],
+            _=>[0,0,0]
+        };
+        var f=link.Table();f.Entries[0x1982]=new(2,0,3);
+        var kb=Keyboard.Build(f).ToDictionary(k=>k.Key);
+        kb["delay6"].Set(20);
+        check(link.Calls.Last().data.SequenceEqual(new byte[]{1,24,255,3,4,0,4,0,6,0}));
+        kb["fn"].Set(1);
+        check(link.Calls.Last().fn==1&&link.Calls.Last().data[0]==1);
+        var prof=Gaming.Profiles(f).Last();
+        prof.Set(2);
+        check(link.Calls.Last().data.SequenceEqual(new byte[]{0,2}));
+        var zone=Gaming.Lights(f).Single();
+        check(zone.Read()==0xffffff);
+        zone.Set(0x102030);
+        check(Convert.ToHexString(link.Calls.Last().data)=="000110203000000000000000");
+        check(Gaming.Crc("123456789"u8)==0x29b1);
+        check(Convert.ToHexString(Frame.Encode(255,0x80,0xb2,[1,0,30]))=="10FF80B201001E");
+        check(Convert.ToHexString(Frame.Encode(255,0x82,0xc1,[3,2]))=="11FF82C103020000000000000000000000000000");
+        check(!ReceiverOps.Manage(Model.Lookup("RX","046D","C52F")!));
     }
 }
